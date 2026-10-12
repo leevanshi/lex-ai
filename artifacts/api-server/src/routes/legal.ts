@@ -4,6 +4,7 @@ import { aiService } from "../lib/ai";
 import { retrievalSystem } from "../lib/retrieval";
 import { reranker } from "../lib/reranker";
 import { buildLegalSafetyNote, evaluateLegalSafety } from "../lib/legalSafety";
+import { ingestionPipeline } from "../lib/ingestion";
 
 const router = Router();
 
@@ -84,6 +85,40 @@ router.post("/ask", requireAuth, async (req, res): Promise<void> => {
       return;
     }
     res.status(500).json({ error: "Failed to answer legal question", message: error?.message || "Unknown error" });
+  }
+});
+
+router.post("/ingest", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { url, text, format = "txt", metadata } = req.body || {};
+
+    if (!text && !url) {
+      res.status(400).json({ error: "Either 'text' or 'url' must be provided for ingestion." });
+      return;
+    }
+
+    if (!metadata || !metadata.title || !metadata.documentType) {
+      res.status(400).json({ error: "Metadata with 'title' and 'documentType' is required." });
+      return;
+    }
+
+    const source = {
+      url,
+      text,
+      format: (format || "txt") as "pdf" | "html" | "txt",
+    };
+
+    const result = await ingestionPipeline.processDocument(source, metadata);
+
+    if (result.status === "FAILED") {
+      res.status(422).json(result);
+      return;
+    }
+
+    res.status(result.status === "SKIPPED" ? 200 : 201).json(result);
+  } catch (error: any) {
+    console.error("Legal ingestion error:", error);
+    res.status(500).json({ error: "Failed to ingest legal document", message: error?.message || "Unknown error" });
   }
 });
 

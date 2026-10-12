@@ -11,6 +11,7 @@ export type LegalSource = {
   summary: string;
   text: string;
   keywords: string[];
+  score?: number;
 };
 
 export type LegalRetrievalOptions = {

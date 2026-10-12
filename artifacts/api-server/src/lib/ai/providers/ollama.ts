@@ -49,7 +49,7 @@ export class OllamaProvider implements AIProvider {
         throw new Error(`Ollama HTTP error: ${response.status}`);
       }
 
-      const data = await response.json();
+      const data = (await response.json()) as any;
       return {
         content: data.message?.content || "",
         requestId: reqId,
@@ -75,7 +75,7 @@ export class OllamaProvider implements AIProvider {
         throw new Error(`Ollama HTTP error: ${response.status}`);
       }
 
-      const data = await response.json();
+      const data = (await response.json()) as any;
       return data.embedding;
     } catch (error: any) {
       throw this.handleError(error, reqId);

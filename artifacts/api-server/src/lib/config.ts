@@ -5,7 +5,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(8080),
   
   // AI Provider
-  AI_PROVIDER: z.enum(["openai", "bedrock", "local"]).default("openai"),
+  AI_PROVIDER: z.enum(["openai", "bedrock", "local", "ollama"]).default("openai"),
   OPENAI_API_KEY: z.string().optional(),
   
   // AWS Configuration

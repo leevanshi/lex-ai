@@ -16,7 +16,6 @@ async function run() {
       documentType: source.documentType,
       jurisdiction: source.jurisdiction,
       sourceUrl: source.sourceUrl,
-      effectiveFrom: source.effectiveFrom,
       version: source.version,
       language: source.language,
     }).onConflictDoNothing();
@@ -29,9 +28,9 @@ async function run() {
       await db.insert(legalChunksTable).values({
         id: uuidv4(),
         documentId: source.id,
-        text: rawText,
+        content: rawText,
         chapter: "General",
-        section: source.section,
+        sectionNumber: source.section,
         embedding: embedding
       });
     }

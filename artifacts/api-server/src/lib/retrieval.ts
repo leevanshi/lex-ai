@@ -52,13 +52,13 @@ export class LegalRetrievalSystem {
         title: legalDocumentsTable.title,
         documentType: legalDocumentsTable.documentType,
         jurisdiction: legalDocumentsTable.jurisdiction,
-        section: legalChunksTable.section,
+        sectionNumber: legalChunksTable.sectionNumber,
         chapter: legalChunksTable.chapter,
         sourceUrl: legalDocumentsTable.sourceUrl,
-        effectiveFrom: legalDocumentsTable.effectiveFrom,
+        effectiveDate: legalDocumentsTable.effectiveDate,
         version: legalDocumentsTable.version,
         language: legalDocumentsTable.language,
-        text: legalChunksTable.text,
+        content: legalChunksTable.content,
         similarity,
       })
       .from(legalChunksTable)
@@ -72,15 +72,15 @@ export class LegalRetrievalSystem {
       id: result.chunkId,
       title: result.title,
       documentType: result.documentType as any,
-      jurisdiction: result.jurisdiction,
-      section: result.section || result.chapter || "General",
+      jurisdiction: result.jurisdiction || "India",
+      section: result.sectionNumber || result.chapter || "General",
       sourceUrl: result.sourceUrl || "",
-      effectiveFrom: result.effectiveFrom || "",
+      effectiveFrom: result.effectiveDate ? result.effectiveDate.toISOString() : "",
       version: result.version || "",
       language: result.language,
-      summary: "", // Generated dynamically during reranking in Phase 8
-      text: result.text,
-      keywords: [], // handled by vector now, not keyword arrays
+      summary: "", // Generated dynamically during reranking
+      text: result.content,
+      keywords: [], // handled by vector now
       score: result.similarity
     }));
   }

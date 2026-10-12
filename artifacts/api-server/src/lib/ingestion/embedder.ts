@@ -17,7 +17,7 @@ export class Embedder {
           const embedding = await aiService.generateEmbedding(chunk.content);
           return { ...chunk, embedding };
         } catch (error) {
-          logger.error(`Failed to embed chunk (hash: ${chunk.contentHash}):`, error);
+          logger.error({ err: error, contentHash: chunk.contentHash }, "Failed to embed chunk");
           throw error;
         }
       });

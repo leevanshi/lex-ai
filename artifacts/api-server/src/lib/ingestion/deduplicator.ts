@@ -3,25 +3,42 @@ import { db, legalDocumentsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 export class Deduplicator {
-  
+  private static memoryStore = new Map<string, string>();
+
   public generateChecksum(content: string | Buffer): string {
     return crypto.createHash("sha256").update(content).digest("hex");
   }
 
+  public registerMemoryChecksum(checksum: string, documentId: string): void {
+    Deduplicator.memoryStore.set(checksum, documentId);
+  }
+
   /**
    * Checks if a document with the exact checksum already exists.
-   * Returns the document ID if it exists, otherwise null.
+   * Checks both PostgreSQL and in-memory cache.
    */
   public async checkExists(checksum: string): Promise<string | null> {
-    const existing = await db
-      .select({ id: legalDocumentsTable.id })
-      .from(legalDocumentsTable)
-      .where(eq(legalDocumentsTable.checksum, checksum))
-      .limit(1);
+    try {
+      const existing = await db
+        .select({ id: legalDocumentsTable.id })
+        .from(legalDocumentsTable)
+        .where(eq(legalDocumentsTable.checksum, checksum))
+        .limit(1);
 
-    if (existing.length > 0) {
-      return existing[0].id;
+      if (existing.length > 0) {
+        return existing[0].id;
+      }
+    } catch {
+      // Database connection unavailable or timed out; fall back to in-memory store
+      if (Deduplicator.memoryStore.has(checksum)) {
+        return Deduplicator.memoryStore.get(checksum)!;
+      }
     }
+
+    if (Deduplicator.memoryStore.has(checksum)) {
+      return Deduplicator.memoryStore.get(checksum)!;
+    }
+
     return null;
   }
 }

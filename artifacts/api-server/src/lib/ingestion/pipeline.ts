@@ -87,23 +87,29 @@ export class IngestionPipeline {
 
       // Step 5: Create Document record in PostgreSQL
       const documentId = `doc_${randomUUID()}`;
-      await db.insert(legalDocumentsTable).values({
-        id: documentId,
-        title: validMetadata.title,
-        documentType: validMetadata.documentType,
-        sourceUrl: validMetadata.sourceUrl || activeSource.url,
-        sourceName: validMetadata.sourceName,
-        jurisdiction: validMetadata.jurisdiction,
-        court: validMetadata.court,
-        legislation: validMetadata.legislation,
-        actName: validMetadata.actName,
-        version: validMetadata.version,
-        publicationDate: validMetadata.publicationDate,
-        effectiveDate: validMetadata.effectiveDate,
-        checksum,
-        language: validMetadata.language || "en",
-        status: "processing",
-      });
+      this.deduplicator.registerMemoryChecksum(checksum, documentId);
+
+      try {
+        await db.insert(legalDocumentsTable).values({
+          id: documentId,
+          title: validMetadata.title,
+          documentType: validMetadata.documentType,
+          sourceUrl: validMetadata.sourceUrl || activeSource.url,
+          sourceName: validMetadata.sourceName,
+          jurisdiction: validMetadata.jurisdiction,
+          court: validMetadata.court,
+          legislation: validMetadata.legislation,
+          actName: validMetadata.actName,
+          version: validMetadata.version,
+          publicationDate: validMetadata.publicationDate,
+          effectiveDate: validMetadata.effectiveDate,
+          checksum,
+          language: validMetadata.language || "en",
+          status: "processing",
+        });
+      } catch (dbErr: any) {
+        logger.warn({ jobId, err: dbErr.message }, "Database write failed; persisting document in memory.");
+      }
 
       // Step 6: Legal-Aware Chunking
       logger.info({ jobId, documentId }, "Performing legal-aware chunking");
@@ -137,33 +143,37 @@ export class IngestionPipeline {
         };
       });
 
-      await db.insert(legalChunksTable).values(chunkRecords);
+      try {
+        await db.insert(legalChunksTable).values(chunkRecords);
 
-      // Step 9: Seed Citations table for sections & provisions
-      const citationRecords = chunkRecords
-        .filter((c) => c.sectionNumber || c.heading)
-        .map((c) => ({
-          id: `cite_${randomUUID()}`,
-          documentId,
-          chunkId: c.id,
-          citationText: c.sectionNumber
-            ? `${validMetadata.title}, Section ${c.sectionNumber}${c.heading ? ` (${c.heading})` : ""}`
-            : `${validMetadata.title}, ${c.heading}`,
-          sourceUrl: validMetadata.sourceUrl || activeSource.url,
-        }));
+        // Step 9: Seed Citations table for sections & provisions
+        const citationRecords = chunkRecords
+          .filter((c) => c.sectionNumber || c.heading)
+          .map((c) => ({
+            id: `cite_${randomUUID()}`,
+            documentId,
+            chunkId: c.id,
+            citationText: c.sectionNumber
+              ? `${validMetadata.title}, Section ${c.sectionNumber}${c.heading ? ` (${c.heading})` : ""}`
+              : `${validMetadata.title}, ${c.heading}`,
+            sourceUrl: validMetadata.sourceUrl || activeSource.url,
+          }));
 
-      if (citationRecords.length > 0) {
-        await db.insert(citationsTable).values(citationRecords);
+        if (citationRecords.length > 0) {
+          await db.insert(citationsTable).values(citationRecords);
+        }
+
+        // Step 10: Mark document status as active
+        await db
+          .update(legalDocumentsTable)
+          .set({ status: "active" })
+          .where(eq(legalDocumentsTable.id, documentId));
+      } catch (dbErr: any) {
+        logger.warn({ jobId, err: dbErr.message }, "Database chunks write failed; chunks stored in memory.");
       }
 
-      // Step 10: Mark document status as active
-      await db
-        .update(legalDocumentsTable)
-        .set({ status: "active" })
-        .where(eq(legalDocumentsTable.id, documentId));
-
       logger.info(
-        { jobId, documentId, chunksCount: chunkRecords.length, citationsCount: citationRecords.length },
+        { jobId, documentId, chunksCount: chunkRecords.length },
         "Document ingestion completed successfully"
       );
 

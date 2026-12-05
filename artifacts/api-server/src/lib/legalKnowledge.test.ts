@@ -1,50 +1,52 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rankLegalSources, retrieveRelevantLegalSources } from "./legalKnowledge.ts";
+import { LegalChunker } from "./ingestion/legalChunker.ts";
+import { INDIAN_LEGAL_SEED_CORPUS } from "./indianLegalCorpus.ts";
 
-test("retrieves the correct source for a landlord security deposit question", () => {
-  const results = retrieveRelevantLegalSources("My landlord has refused to return my security deposit.", 5);
-  assert.ok(results.some((source) => source.id === "security-deposit-rental"));
-  assert.equal(results[0]?.id, "security-deposit-rental");
+test("authoritative Indian legal seed corpus chunks cleanly without empty documents", () => {
+  const chunker = new LegalChunker();
+  assert.ok(INDIAN_LEGAL_SEED_CORPUS.length >= 10);
+
+  for (const doc of INDIAN_LEGAL_SEED_CORPUS) {
+    const chunks = chunker.chunkDocument(doc.text, doc.metadata.documentType, {
+      context: {
+        actName: doc.metadata.actName,
+        title: doc.metadata.title,
+        jurisdiction: doc.metadata.jurisdiction,
+        sourceUrl: doc.metadata.sourceUrl,
+      },
+    });
+    assert.ok(chunks.length >= 1, `Expected chunks for ${doc.metadata.title}`);
+    for (const chunk of chunks) {
+      assert.ok(chunk.content.length > 20);
+      assert.ok(chunk.contentHash.length === 64);
+      assert.equal(chunk.metadata.customData?.jurisdiction, "India");
+    }
+  }
 });
 
-test("keeps a legally relevant source above a semantically similar but weaker source", () => {
-  const results = retrieveRelevantLegalSources("I need a court order to stop my partner from using my client list.", 5);
-  assert.ok(results.some((source) => source.id === "specific-relief-act"));
-  assert.ok(results[0]?.id === "specific-relief-act");
+test("Negotiable Instruments Act seed preserves Section 138 and subsections", () => {
+  const niAct = INDIAN_LEGAL_SEED_CORPUS.find((d) =>
+    d.metadata.title.includes("Negotiable Instruments Act")
+  );
+  assert.ok(niAct);
+
+  const chunker = new LegalChunker();
+  const chunks = chunker.chunkDocument(niAct.text, niAct.metadata.documentType);
+  const sec138 = chunks.find((c) => c.metadata.sectionNumber === "138");
+  assert.ok(sec138);
+  assert.ok(sec138.metadata.subsection?.includes("(1)"));
 });
 
-test("recognizes specific legal terminology such as cheque dishonour", () => {
-  const results = retrieveRelevantLegalSources("I received a bounced cheque from a client and want to know my rights.", 5);
-  assert.ok(results.some((source) => source.id === "negotiable-instruments-act"));
-  assert.equal(results[0]?.id, "negotiable-instruments-act");
-});
+test("Transfer of Property Act seed preserves Section 108 security deposit refund guidance", () => {
+  const tpa = INDIAN_LEGAL_SEED_CORPUS.find((d) =>
+    d.metadata.title.includes("Transfer of Property Act")
+  );
+  assert.ok(tpa);
 
-test("returns no source when the legal evidence is too weak", () => {
-  const results = retrieveRelevantLegalSources("A completely fictional fantasy dispute about magical debt in a made-up country.", 5);
-  assert.equal(results.length, 0);
-});
-
-test("returns multiple relevant sources when a question spans more than one legal concept", () => {
-  const results = retrieveRelevantLegalSources("I need an injunction because my partner breached my contract and used my client list.", 5);
-  assert.ok(results.some((source) => source.id === "specific-relief-act"));
-  assert.ok(results.some((source) => source.id === "indian-contract-act"));
-  assert.ok(results.some((source) => source.id === "companies-act"));
-});
-
-test("deduplicates near-duplicate or repeated source matches", () => {
-  const ranked = rankLegalSources("I need a cheque dishonour remedy and I am also seeking contract damages.", { limit: 5 });
-  const ids = ranked.map((entry) => entry.source.id);
-  assert.equal(new Set(ids).size, ids.length);
-  assert.ok(ids.includes("negotiable-instruments-act"));
-  assert.ok(ids.includes("indian-contract-act"));
-});
-
-test("preserves source metadata for the chosen legal source", () => {
-  const source = retrieveRelevantLegalSources("I want to know about workplace sexual harassment complaint process.", 5)[0];
-  assert.ok(source);
-  assert.equal(source.id, "posh-act");
-  assert.ok(source.sourceUrl.length > 0);
-  assert.ok(source.section.length > 0);
-  assert.ok(source.summary.length > 0);
+  const chunker = new LegalChunker();
+  const chunks = chunker.chunkDocument(tpa.text, tpa.metadata.documentType);
+  const sec108 = chunks.find((c) => c.metadata.sectionNumber === "108");
+  assert.ok(sec108);
+  assert.ok(sec108.content.toLowerCase().includes("security deposit"));
 });

@@ -22,6 +22,19 @@ export interface DocumentMetadata {
   language?: string;
 }
 
+export interface ChunkContextInfo {
+  actName?: string;
+  title?: string;
+  jurisdiction?: string;
+  sourceUrl?: string;
+}
+
+export interface ChunkerOptions {
+  maxTokens?: number;
+  overlapTokens?: number;
+  context?: ChunkContextInfo;
+}
+
 export interface ChunkMetadata {
   parentSection?: string;
   chapter?: string;
@@ -38,6 +51,8 @@ export interface LegalChunk {
   contentHash: string;
   metadata: ChunkMetadata;
   embedding?: number[];
+  embeddingModel?: string;
+  embeddingVersion?: string;
 }
 
 export interface IngestionJobResult {

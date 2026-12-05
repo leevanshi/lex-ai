@@ -1,5 +1,11 @@
 import { randomUUID } from "crypto";
-import { db, legalDocumentsTable, legalChunksTable, citationsTable } from "@workspace/db";
+import {
+  db,
+  legalDocumentsTable,
+  legalChunksTable,
+  citationsTable,
+  ingestionJobsTable,
+} from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { DocumentMetadata, IngestionJobResult, IngestionSource } from "./types";
 import { documentDownloader } from "./downloader";
@@ -8,6 +14,7 @@ import { documentValidator } from "./validator";
 import { Deduplicator } from "./deduplicator";
 import { LegalChunker } from "./legalChunker";
 import { Embedder } from "./embedder";
+import { isDocumentPipelineEnabled, uploadDocumentToS3 } from "../documentPipeline";
 import { logger } from "../logger";
 
 export class IngestionPipeline {
@@ -21,23 +28,99 @@ export class IngestionPipeline {
     this.embedder = new Embedder();
   }
 
+  private async recordJobStart(jobId: string, metadata: DocumentMetadata): Promise<void> {
+    try {
+      await db.insert(ingestionJobsTable).values({
+        id: jobId,
+        title: metadata.title,
+        documentType: metadata.documentType,
+        sourceUrl: metadata.sourceUrl,
+        status: "processing",
+        retryCount: 0,
+        totalChunks: 0,
+        startedAt: new Date(),
+      });
+    } catch {
+      // Resilient fallback if DB is unreachable
+    }
+  }
+
+  private async recordJobFinish(
+    jobId: string,
+    startedAtMs: number,
+    fields: {
+      status: "completed" | "failed" | "skipped";
+      documentId?: string;
+      totalChunks?: number;
+      errorReason?: string;
+    }
+  ): Promise<void> {
+    try {
+      await db
+        .update(ingestionJobsTable)
+        .set({
+          status: fields.status,
+          documentId: fields.documentId || null,
+          totalChunks: fields.totalChunks ?? 0,
+          durationMs: Date.now() - startedAtMs,
+          errorReason: fields.errorReason || null,
+          completedAt: new Date(),
+        })
+        .where(eq(ingestionJobsTable.id, jobId));
+    } catch {
+      // Resilient fallback if DB is unreachable
+    }
+  }
+
+  private async uploadRawToS3IfEnabled(
+    activeSource: IngestionSource,
+    metadata: DocumentMetadata,
+    documentId: string
+  ): Promise<string | undefined> {
+    if (!isDocumentPipelineEnabled()) return undefined;
+    try {
+      const buffer =
+        activeSource.buffer ??
+        Buffer.from(activeSource.text || "", "utf-8");
+      const ext = activeSource.format || "txt";
+      const mimeMap: Record<string, string> = {
+        pdf: "application/pdf",
+        html: "text/html",
+        txt: "text/plain",
+      };
+      const uploaded = await uploadDocumentToS3({
+        userId: 0,
+        fileName: `${documentId}.${ext}`,
+        fileBuffer: buffer,
+        mimeType: mimeMap[ext] || "text/plain",
+      });
+      return uploaded?.key;
+    } catch (err: any) {
+      logger.warn({ documentId, err: err?.message }, "S3 raw legal source upload failed; continuing without storageKey");
+      return undefined;
+    }
+  }
+
   /**
    * Complete, multi-stage idempotent legal document ingestion pipeline:
    * 1. Download source if URL given without content
    * 2. Parse format (PDF, HTML, TXT)
    * 3. Validate metadata & text structure
    * 4. Compute SHA256 checksum & check deduplication
-   * 5. Legal-aware chunking preserving hierarchy
-   * 6. Generate vector embeddings
-   * 7. Store document & chunks in pgvector PostgreSQL
-   * 8. Generate citations for sections and chapters
+   * 5. Optional S3 raw source upload + Document record creation
+   * 6. Legal-aware chunking preserving hierarchy & subsections
+   * 7. Generate vector embeddings (with hash+model cache skip)
+   * 8. Store document & chunks in pgvector PostgreSQL
+   * 9. Generate citations for sections and chapters
    */
   public async processDocument(
     source: IngestionSource,
     metadata: DocumentMetadata
   ): Promise<IngestionJobResult> {
     const jobId = `job_${randomUUID()}`;
+    const startedAtMs = Date.now();
     logger.info({ jobId, title: metadata.title, format: source.format }, "Starting legal ingestion job");
+    await this.recordJobStart(jobId, metadata);
 
     try {
       // Step 1: Download if only URL is supplied
@@ -58,6 +141,10 @@ export class IngestionPipeline {
       if (!validation.isValid) {
         const errorMsg = `Document validation failed: ${validation.errors.join("; ")}`;
         logger.warn({ jobId, errors: validation.errors }, errorMsg);
+        await this.recordJobFinish(jobId, startedAtMs, {
+          status: "failed",
+          errorReason: errorMsg,
+        });
         return {
           jobId,
           documentId: "",
@@ -76,18 +163,25 @@ export class IngestionPipeline {
 
       if (existingDocId) {
         logger.info({ jobId, existingDocId, checksum }, "Document already ingested. Skipping duplicate.");
+        const skipReason = "Document with identical SHA-256 checksum already exists in vector database.";
+        await this.recordJobFinish(jobId, startedAtMs, {
+          status: "skipped",
+          documentId: existingDocId,
+          errorReason: skipReason,
+        });
         return {
           jobId,
           documentId: existingDocId,
           status: "SKIPPED",
           totalChunks: 0,
-          errorReason: "Document with identical SHA-256 checksum already exists in vector database.",
+          errorReason: skipReason,
         };
       }
 
-      // Step 5: Create Document record in PostgreSQL
+      // Step 5: Upload raw source to S3 if configured & create Document record
       const documentId = `doc_${randomUUID()}`;
       this.deduplicator.registerMemoryChecksum(checksum, documentId);
+      const storageKey = await this.uploadRawToS3IfEnabled(activeSource, validMetadata, documentId);
 
       try {
         await db.insert(legalDocumentsTable).values({
@@ -104,6 +198,7 @@ export class IngestionPipeline {
           publicationDate: validMetadata.publicationDate,
           effectiveDate: validMetadata.effectiveDate,
           checksum,
+          storageKey,
           language: validMetadata.language || "en",
           status: "processing",
         });
@@ -113,12 +208,19 @@ export class IngestionPipeline {
 
       // Step 6: Legal-Aware Chunking
       logger.info({ jobId, documentId }, "Performing legal-aware chunking");
-      const chunks = this.chunker.chunkDocument(cleanText, validMetadata.documentType);
+      const chunks = this.chunker.chunkDocument(cleanText, validMetadata.documentType, {
+        context: {
+          actName: validMetadata.actName || validMetadata.title,
+          title: validMetadata.title,
+          jurisdiction: validMetadata.jurisdiction,
+          sourceUrl: validMetadata.sourceUrl || activeSource.url,
+        },
+      });
       if (chunks.length === 0) {
         throw new Error("Legal chunker generated 0 chunks from the document.");
       }
 
-      // Step 7: Embed chunks in batches with concurrency
+      // Step 7: Embed chunks in batches with concurrency & hash+model skip
       logger.info({ jobId, chunkCount: chunks.length }, "Generating vector embeddings for chunks");
       const embeddedChunks = await this.embedder.embedChunks(chunks, (done, total) => {
         logger.debug({ jobId, done, total }, "Embedding generation progress");
@@ -133,11 +235,14 @@ export class IngestionPipeline {
           parentSection: c.metadata.parentSection,
           chapter: c.metadata.chapter,
           sectionNumber: c.metadata.sectionNumber,
+          subsection: c.metadata.subsection,
           heading: c.metadata.heading,
           content: c.content,
           normalizedContent: c.normalizedContent,
           tokenCount: c.tokenCount,
           contentHash: c.contentHash,
+          embeddingModel: c.embeddingModel,
+          embeddingVersion: c.embeddingVersion,
           embedding: c.embedding!,
           metadata: c.metadata.customData || {},
         };
@@ -154,7 +259,7 @@ export class IngestionPipeline {
             documentId,
             chunkId: c.id,
             citationText: c.sectionNumber
-              ? `${validMetadata.title}, Section ${c.sectionNumber}${c.heading ? ` (${c.heading})` : ""}`
+              ? `${validMetadata.title}, Section ${c.sectionNumber}${c.subsection ? c.subsection : ""}${c.heading ? ` (${c.heading})` : ""}`
               : `${validMetadata.title}, ${c.heading}`,
             sourceUrl: validMetadata.sourceUrl || activeSource.url,
           }));
@@ -172,6 +277,12 @@ export class IngestionPipeline {
         logger.warn({ jobId, err: dbErr.message }, "Database chunks write failed; chunks stored in memory.");
       }
 
+      await this.recordJobFinish(jobId, startedAtMs, {
+        status: "completed",
+        documentId,
+        totalChunks: embeddedChunks.length,
+      });
+
       logger.info(
         { jobId, documentId, chunksCount: chunkRecords.length },
         "Document ingestion completed successfully"
@@ -185,6 +296,10 @@ export class IngestionPipeline {
       };
     } catch (error: any) {
       logger.error({ jobId, err: error }, "Ingestion pipeline failure");
+      await this.recordJobFinish(jobId, startedAtMs, {
+        status: "failed",
+        errorReason: error.message || "Unknown error during ingestion.",
+      });
       return {
         jobId,
         documentId: "",

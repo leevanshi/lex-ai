@@ -1,37 +1,25 @@
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { config } from "./config";
 import {
   GetDocumentTextDetectionCommand,
   StartDocumentTextDetectionCommand,
-  TextractClient,
 } from "@aws-sdk/client-textract";
-import { DocumentProcessor } from "./documentProcessor";
+import { config } from "./config";
+import { createTextractClient } from "./aws/config";
+import { s3Service } from "./aws/s3Service";
+import { DocumentProcessor, type PageAwareExtraction } from "./documentProcessor";
 
-const s3Client = new S3Client({
-  region: config.AWS_REGION || "us-east-1",
-});
-
-const textractClient = new TextractClient({
-  region: config.AWS_REGION || "us-east-1",
-});
+const textractClient = createTextractClient();
 
 export function isDocumentPipelineEnabled(): boolean {
-  return Boolean(config.AWS_S3_BUCKET_NAME);
+  return s3Service.isEnabled();
 }
 
-function sanitizeFileName(fileName: string): string {
-  return fileName
-    .trim()
-    .replace(/\\/g, "/")
-    .split("/").pop() ?? "document";
-}
-
-function buildObjectKey(userId: number, fileName: string): string {
-  const safeName = sanitizeFileName(fileName)
-    .replace(/[^a-zA-Z0-9._-]/g, "-")
-    .toLowerCase();
-
-  return `${config.AWS_S3_DOCUMENT_PREFIX || "documents"}/user-${userId}/${Date.now()}-${safeName}`;
+function isTextractEnabled(): boolean {
+  return (
+    config.STORAGE_PROVIDER === "s3" &&
+    s3Service.isEnabled() &&
+    Boolean(config.AWS_ACCESS_KEY_ID) &&
+    Boolean(config.AWS_SECRET_ACCESS_KEY)
+  );
 }
 
 export async function uploadDocumentToS3({
@@ -45,65 +33,68 @@ export async function uploadDocumentToS3({
   fileBuffer: Buffer;
   mimeType: string;
 }): Promise<{ bucket: string; key: string } | null> {
-  const bucketName = config.AWS_S3_BUCKET_NAME;
-  if (!bucketName) {
-    return null;
-  }
-
-  const objectKey = buildObjectKey(userId, fileName);
-
-  await s3Client.send(
-    new PutObjectCommand({
-      Bucket: bucketName,
-      Key: objectKey,
-      Body: fileBuffer,
-      ContentType: mimeType,
-      Metadata: {
-        userId: String(userId),
-        originalFileName: sanitizeFileName(fileName),
-      },
-    }),
-  );
-
-  return {
-    bucket: bucketName,
-    key: objectKey,
-  };
+  return s3Service.uploadBuffer({
+    userId,
+    fileName,
+    fileBuffer,
+    mimeType,
+    folder: "contracts",
+  });
 }
 
-export async function extractTextWithFallback({
+export async function deleteDocumentFromStorage(objectKey: string): Promise<boolean> {
+  return s3Service.deleteObject(objectKey);
+}
+
+export async function extractDocumentWithMetadata({
   fileBuffer,
   mimeType,
   userId,
   fileName,
+  existingStorageKey,
 }: {
   fileBuffer: Buffer;
   mimeType: string;
   userId: number;
   fileName: string;
-}): Promise<string> {
-  if (!isDocumentPipelineEnabled()) {
-    return DocumentProcessor.extractText(fileBuffer, mimeType);
+  existingStorageKey?: string;
+}): Promise<PageAwareExtraction & { storageKey?: string }> {
+  let storageKey = existingStorageKey;
+
+  if (!storageKey && s3Service.isEnabled()) {
+    const stored = await s3Service.uploadBuffer({
+      userId,
+      fileName,
+      fileBuffer,
+      mimeType,
+      folder: "contracts",
+    });
+    storageKey = stored?.key;
   }
 
-  const storedDocument = await uploadDocumentToS3({
-    userId,
-    fileName,
-    fileBuffer,
-    mimeType,
-  });
+  // Always extract locally first ($0 cost); only invoke paid Textract OCR if PDF appears scanned
+  const localExtraction = await DocumentProcessor.extractWithPages(fileBuffer, mimeType);
 
-  if (!storedDocument) {
-    return DocumentProcessor.extractText(fileBuffer, mimeType);
+  if (
+    !localExtraction.isScannedLikely ||
+    mimeType !== "application/pdf" ||
+    !storageKey ||
+    !isTextractEnabled()
+  ) {
+    return {
+      ...localExtraction,
+      storageKey,
+    };
   }
 
   try {
+    const bucketName = s3Service.getBucketName();
     const textractJob = await textractClient.send(
       new StartDocumentTextDetectionCommand({
         DocumentLocation: {
           S3Object: {
-            Bucket: storedDocument.bucket,
-            Name: storedDocument.key,
+            Bucket: bucketName,
+            Name: storageKey,
           },
         },
       }),
@@ -111,7 +102,7 @@ export async function extractTextWithFallback({
 
     const jobId = textractJob.JobId;
     if (!jobId) {
-      return DocumentProcessor.extractText(fileBuffer, mimeType);
+      return { ...localExtraction, storageKey };
     }
 
     let attempts = 0;
@@ -127,21 +118,63 @@ export async function extractTextWithFallback({
     }
 
     if (jobStatus !== "SUCCEEDED") {
-      return DocumentProcessor.extractText(fileBuffer, mimeType);
+      return { ...localExtraction, storageKey };
     }
 
-    const blocks = (await textractClient.send(new GetDocumentTextDetectionCommand({ JobId: jobId }))).Blocks ?? [];
-    const lines = blocks
-      .filter((block) => block.BlockType === "LINE" && typeof block.Text === "string")
-      .map((block) => block.Text)
-      .join("\n");
+    const blocks =
+      (await textractClient.send(new GetDocumentTextDetectionCommand({ JobId: jobId }))).Blocks ?? [];
 
-    if (lines.trim()) {
-      return lines;
+    const pageMap = new Map<number, string[]>();
+    for (const block of blocks) {
+      if (block.BlockType === "LINE" && typeof block.Text === "string") {
+        const pageNum = block.Page ?? 1;
+        const lines = pageMap.get(pageNum) ?? [];
+        lines.push(block.Text);
+        pageMap.set(pageNum, lines);
+      }
     }
 
-    return DocumentProcessor.extractText(fileBuffer, mimeType);
-  } catch (_error) {
-    return DocumentProcessor.extractText(fileBuffer, mimeType);
+    const pages = Array.from(pageMap.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([pageNumber, lines]) => ({
+        pageNumber,
+        text: DocumentProcessor.cleanText(lines.join("\n")),
+      }))
+      .filter((p) => p.text.length > 0);
+
+    const fullText = pages.map((p) => p.text).join("\n\n");
+    if (fullText.trim().length > localExtraction.fullText.length) {
+      return {
+        fullText,
+        pages,
+        pageCount: Math.max(localExtraction.pageCount, pages.length),
+        isScannedLikely: false,
+        storageKey,
+      };
+    }
+
+    return { ...localExtraction, storageKey };
+  } catch {
+    return { ...localExtraction, storageKey };
   }
+}
+
+export async function extractTextWithFallback({
+  fileBuffer,
+  mimeType,
+  userId,
+  fileName,
+}: {
+  fileBuffer: Buffer;
+  mimeType: string;
+  userId: number;
+  fileName: string;
+}): Promise<string> {
+  const result = await extractDocumentWithMetadata({
+    fileBuffer,
+    mimeType,
+    userId,
+    fileName,
+  });
+  return result.fullText;
 }

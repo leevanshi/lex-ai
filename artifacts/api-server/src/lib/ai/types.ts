@@ -12,6 +12,9 @@ export interface AIProviderResponse {
   content: string;
   requestId: string;
   tokensUsed?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  latencyMs?: number;
 }
 
 export interface AIProvider {
@@ -19,30 +22,38 @@ export interface AIProvider {
   generateAnswer(options: AIProviderOptions): Promise<AIProviderResponse>;
   generateEmbedding(text: string): Promise<number[]>;
   healthCheck(): Promise<boolean>;
-  // streamAnswer?(options: AIProviderOptions): AsyncGenerator<string, void, unknown>;
+  streamAnswer?(options: AIProviderOptions): AsyncGenerator<string, void, unknown>;
 }
 
-export enum AIErrorType {
-  RATE_LIMIT = "RATE_LIMIT",
-  TIMEOUT = "TIMEOUT",
-  INVALID_REQUEST = "INVALID_REQUEST",
-  UNAUTHORIZED = "UNAUTHORIZED",
-  INTERNAL_ERROR = "INTERNAL_ERROR",
-  UNKNOWN = "UNKNOWN"
-}
+export const AIErrorType = {
+  RATE_LIMIT: "RATE_LIMIT",
+  TIMEOUT: "TIMEOUT",
+  INVALID_REQUEST: "INVALID_REQUEST",
+  UNAUTHORIZED: "UNAUTHORIZED",
+  INTERNAL_ERROR: "INTERNAL_ERROR",
+  UNKNOWN: "UNKNOWN",
+} as const;
+
+export type AIErrorType = (typeof AIErrorType)[keyof typeof AIErrorType];
 
 export class AIError extends Error {
+  public type: AIErrorType;
+  public retryable: boolean;
+  public retryAfterMs?: number;
   public requestId: string;
 
   constructor(
-    public type: AIErrorType,
+    type: AIErrorType,
     message: string,
-    public retryable: boolean,
-    public retryAfterMs?: number,
+    retryable: boolean,
+    retryAfterMs?: number,
     requestId?: string
   ) {
     super(message);
     this.name = "AIError";
+    this.type = type;
+    this.retryable = retryable;
+    this.retryAfterMs = retryAfterMs;
     this.requestId = requestId || randomUUID();
   }
 }

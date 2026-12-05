@@ -31,6 +31,7 @@ export class OllamaProvider implements AIProvider {
       const response = await fetch(`${this.baseUrl}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(30000),
         body: JSON.stringify({
           model,
           messages: [
@@ -60,6 +61,11 @@ export class OllamaProvider implements AIProvider {
     }
   }
 
+  async *streamAnswer(options: AIProviderOptions): AsyncGenerator<string, void, unknown> {
+    const res = await this.generateAnswer(options);
+    yield res.content;
+  }
+
   async generateEmbedding(text: string): Promise<number[]> {
     const reqId = randomUUID();
     const model = config.OLLAMA_EMBEDDING_MODEL;
@@ -68,6 +74,7 @@ export class OllamaProvider implements AIProvider {
       const response = await fetch(`${this.baseUrl}/api/embeddings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(30000),
         body: JSON.stringify({ model, prompt: text }),
       });
 

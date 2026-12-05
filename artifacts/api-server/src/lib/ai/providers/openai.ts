@@ -13,12 +13,16 @@ export class OpenAIProvider implements AIProvider {
     if (!apiKey) {
       logger.warn("OPENAI_API_KEY is not set. OpenAIProvider will fail if used.");
     }
-    this.client = new OpenAI({ apiKey: apiKey || "MISSING" });
+    this.client = new OpenAI({ 
+      apiKey: apiKey || "MISSING",
+      timeout: 30000,
+      maxRetries: 1,
+    });
   }
 
   async healthCheck(): Promise<boolean> {
     try {
-      await this.client.models.list();
+      await this.client.models.list({ timeout: 5000 });
       return true;
     } catch (error) {
       return false;
@@ -36,7 +40,7 @@ export class OpenAIProvider implements AIProvider {
         ],
         max_tokens: options.maxTokens,
         temperature: options.temperature,
-      });
+      }, { timeout: 30000 });
 
       return {
         content: response.choices[0]?.message?.content || "",
@@ -48,13 +52,31 @@ export class OpenAIProvider implements AIProvider {
     }
   }
 
+  async *streamAnswer(options: AIProviderOptions): AsyncGenerator<string, void, unknown> {
+    const stream = await this.client.chat.completions.create({
+      model: options.model || "gpt-4o-mini",
+      messages: [
+        ...(options.systemPrompt ? [{ role: "system" as const, content: options.systemPrompt }] : []),
+        { role: "user" as const, content: options.userPrompt }
+      ],
+      max_tokens: options.maxTokens,
+      temperature: options.temperature,
+      stream: true,
+    }, { timeout: 30000 });
+
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta?.content || "";
+      if (delta) yield delta;
+    }
+  }
+
   async generateEmbedding(text: string): Promise<number[]> {
     const reqId = randomUUID();
     try {
       const response = await this.client.embeddings.create({
         model: "text-embedding-3-small",
         input: text,
-      });
+      }, { timeout: 30000 });
       return response.data[0].embedding;
     } catch (error: any) {
       throw this.handleError(error, reqId);

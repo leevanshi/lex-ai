@@ -1,9 +1,11 @@
 import express, { type Express, type Request, type Response } from "express";
-import { config } from "./lib/config";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import cors from "cors";
 import { pinoHttp } from "pino-http";
 import { clerkMiddleware } from "@clerk/express";
 import { publishableKeyFromHost } from "@clerk/shared/keys";
+import { config } from "./lib/config";
 import {
   CLERK_PROXY_PATH,
   clerkProxyMiddleware,
@@ -11,8 +13,40 @@ import {
 } from "./middlewares/clerkProxyMiddleware";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { cloudwatchService } from "./lib/aws/cloudwatchService";
 
 const app: Express = express();
+
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
+
+const allowedOrigins = config.FRONTEND_URL.split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    credentials: true,
+    origin(origin, callback) {
+      // Allow same-origin / server-to-server / curl requests without an Origin header
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      if (allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} is not allowed by CORS policy`));
+    },
+  }),
+);
 
 app.use(
   pinoHttp({
@@ -36,16 +70,38 @@ app.use(
 
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
 
-app.use(cors({ credentials: true, origin: true }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
-// Health check before Clerk middleware (no auth required)
+// Health check before Clerk middleware and rate limiter (no auth required)
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 app.get("/healthz", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+const apiRateLimiter = rateLimit({
+  windowMs: config.RATE_LIMIT_WINDOW,
+  max: config.RATE_LIMIT_REQUESTS,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later." },
+});
+
+app.use("/api", apiRateLimiter);
+
+app.use("/api", (req, res, next) => {
+  const startedAt = Date.now();
+  res.on("finish", () => {
+    cloudwatchService.recordApiRequest({
+      route: req.path || "/api",
+      method: req.method,
+      statusCode: res.statusCode,
+      latencyMs: Date.now() - startedAt,
+    });
+  });
+  next();
 });
 
 app.use(
@@ -60,20 +116,38 @@ app.use(
 app.use("/api", router);
 
 // Global error handler
-app.use((err: any, req: Request, res: Response, next: express.NextFunction) => {
+app.use((err: any, req: Request, res: Response, _next: express.NextFunction) => {
+  if (err?.message?.includes("not allowed by CORS policy")) {
+    res.status(403).json({ error: "CORS origin not allowed" });
+    return;
+  }
+
+  if (err?.name === "MulterError") {
+    const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    res.status(status).json({ error: err.message || "Invalid file upload" });
+    return;
+  }
+
+  if (err?.message?.startsWith("Unsupported file type")) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+
   const clerkUserId = (req as any).clerkUserId || "unauthenticated";
-  
-  console.error("\n[LexAI API ERROR]");
-  console.error(`method: ${req.method}`);
-  console.error(`route: ${req.url}`);
-  console.error(`authenticated user ID: ${clerkUserId}`);
-  console.error(`error type: ${err.name || typeof err}`);
-  console.error(`error message: ${err.message || String(err)}`);
-  console.error(`stack trace:\n${err.stack}\n`);
+  logger.error(
+    {
+      method: req.method,
+      route: req.url,
+      clerkUserId,
+      errName: err?.name || typeof err,
+      errMessage: err?.message || String(err),
+    },
+    "LexAI API Error",
+  );
 
   res.status(500).json({
     error: "Internal server error",
-    message: "Unable to process the request"
+    message: "Unable to process the request",
   });
 });
 

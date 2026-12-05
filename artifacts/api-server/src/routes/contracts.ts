@@ -1,89 +1,393 @@
-import { Router, type IRouter } from "express";
+import path from "path";
+import { Router, type IRouter, type Request, type Response } from "express";
 import multer from "multer";
+import { z } from "zod";
 import { db } from "@workspace/db";
-import { contractsTable, contractChunksTable, contractEmbeddingsTable } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
-import { DocumentProcessor } from "../lib/documentProcessor";
-import { extractTextWithFallback } from "../lib/documentPipeline";
+import {
+  contractsTable,
+  contractChunksTable,
+  contractEmbeddingsTable,
+  contractAnalysesTable,
+  usersTable,
+} from "@workspace/db/schema";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { requireAuth } from "../lib/auth";
+import { type ExtractedPage } from "../lib/documentProcessor";
+import { extractDocumentWithMetadata } from "../lib/documentPipeline";
+import {
+  ALLOWED_UPLOAD_EXTENSIONS,
+  ALLOWED_UPLOAD_MIME_TYPES,
+  assertUserOwnsObjectKey,
+  MAX_UPLOAD_SIZE_BYTES,
+  s3Service,
+  validateFileMagicBytes,
+  validateUploadMetadata,
+} from "../lib/aws/s3Service";
 import { aiService } from "../lib/ai";
+import { embeddingService } from "../lib/ai/embeddings";
 import { retrieveRelevantContractChunks } from "../lib/retrieval";
+import { logger } from "../lib/logger";
+import { cloudwatchService } from "../lib/aws/cloudwatchService";
+import { config } from "../lib/config";
 
 const router: IRouter = Router();
 
-// Configure multer for file uploads
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB limit
+    fileSize: MAX_UPLOAD_SIZE_BYTES,
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(file.mimetype) || !ALLOWED_UPLOAD_EXTENSIONS.has(ext)) {
+      cb(new Error("Unsupported file type. Only PDF, DOC, DOCX, and TXT files are allowed."));
+      return;
+    }
+    cb(null, true);
   },
 });
 
-// Upload contract
-router.post("/upload", upload.single("file"), async (req, res): Promise<void> => {
+const UploadMetadataSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+});
+
+const PresignUploadSchema = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().min(3).max(150),
+  fileSize: z.number().int().positive().max(MAX_UPLOAD_SIZE_BYTES),
+});
+
+const ConfirmUploadSchema = z.object({
+  storageKey: z.string().trim().min(5).max(512),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().min(3).max(150),
+  fileSize: z.number().int().positive().max(MAX_UPLOAD_SIZE_BYTES),
+  title: z.string().trim().min(1).max(300).optional(),
+});
+
+const ExplainClauseSchema = z.object({
+  clause: z.string().trim().min(5, "Clause text must be at least 5 characters").max(10000),
+});
+
+const QueryContractSchema = z.object({
+  question: z.string().trim().min(3, "Question must be at least 3 characters").max(4000),
+});
+
+const NegotiateClauseSchema = z.object({
+  clause: z.string().trim().min(5, "Clause text must be at least 5 characters").max(10000),
+  position: z.enum(["favorable", "unfavorable"]),
+});
+
+async function resolveAuthenticatedUser(req: Request, res: Response) {
+  const clerkUserId = (req as any).clerkUserId as string | undefined;
+  if (!clerkUserId) {
+    res.status(401).json({ error: "Unauthorized" });
+    return null;
+  }
+
+  const users = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.clerkId, clerkUserId))
+    .limit(1);
+
+  if (!users.length) {
+    res.status(401).json({ error: "User not found" });
+    return null;
+  }
+
+  return users[0];
+}
+
+function parsePositiveIntId(rawId: string | string[] | undefined): number | null {
+  const raw = Array.isArray(rawId) ? rawId[0] : rawId;
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+// Presigned S3/R2 upload URL (returns storageEnabled: false in zero-card STORAGE_PROVIDER=none mode)
+router.post("/presign-upload", requireAuth, async (req, res): Promise<void> => {
   try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    const parsed = PresignUploadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid presign request" });
+      return;
+    }
+
+    const validation = validateUploadMetadata(parsed.data);
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    if (!s3Service.isEnabled()) {
+      res.json({
+        storageEnabled: false,
+        fallbackEndpoint: "/api/contracts/upload",
+      });
+      return;
+    }
+
+    const presigned = await s3Service.createPresignedUploadUrl({
+      userId: user.id,
+      fileName: parsed.data.fileName,
+      mimeType: parsed.data.mimeType,
+      fileSize: parsed.data.fileSize,
+      folder: "contracts",
+    });
+
+    res.json({
+      storageEnabled: true,
+      ...presigned,
+    });
+  } catch (error) {
+    logger.error({ err: error }, "Presign upload error");
+    res.status(500).json({ error: "Failed to generate presigned upload URL" });
+  }
+});
+
+// Confirm direct presigned S3/R2 upload and trigger page-aware extraction + indexing
+router.post("/confirm-upload", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    if (!s3Service.isEnabled()) {
+      res.status(400).json({ error: "Object storage is not enabled. Use POST /api/contracts/upload." });
+      return;
+    }
+
+    const parsed = ConfirmUploadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid confirm request" });
+      return;
+    }
+
+    if (!assertUserOwnsObjectKey(user.id, parsed.data.storageKey)) {
+      res.status(403).json({ error: "Forbidden storage key" });
+      return;
+    }
+
+    const fileBuffer = await s3Service.downloadBuffer(parsed.data.storageKey);
+    if (!validateFileMagicBytes(fileBuffer, parsed.data.mimeType)) {
+      await s3Service.deleteObject(parsed.data.storageKey).catch(() => {});
+      res.status(400).json({ error: "Uploaded file signature does not match declared MIME type." });
+      return;
+    }
+
+    const extracted = await extractDocumentWithMetadata({
+      fileBuffer,
+      mimeType: parsed.data.mimeType,
+      userId: user.id,
+      fileName: parsed.data.fileName,
+      existingStorageKey: parsed.data.storageKey,
+    });
+
+    if (!extracted.fullText || extracted.fullText.length < 20) {
+      res.status(422).json({ error: "Could not extract readable text from the uploaded file." });
+      return;
+    }
+
+    const [contract] = await db
+      .insert(contractsTable)
+      .values({
+        userId: user.id,
+        title: parsed.data.title || parsed.data.fileName,
+        fileName: parsed.data.fileName,
+        fileType: parsed.data.mimeType,
+        fileSize: fileBuffer.length,
+        storageKey: parsed.data.storageKey,
+        content: extracted.fullText,
+        status: "processing",
+      })
+      .returning();
+
+    processContract(contract.id, extracted.fullText, extracted.pages).catch((err) => {
+      logger.error({ contractId: contract.id, err }, "Background contract processing failed");
+    });
+
+    res.status(201).json({
+      contractId: contract.id,
+      status: "processing",
+      storageKey: parsed.data.storageKey,
+      pageCount: extracted.pageCount,
+    });
+  } catch (error) {
+    logger.error({ err: error }, "Confirm upload error");
+    res.status(500).json({ error: "Failed to confirm contract upload" });
+  }
+});
+
+// Upload contract (authenticated, user identity derived from verified Clerk session)
+router.post("/upload", requireAuth, upload.single("file"), async (req, res): Promise<void> => {
+  try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
     if (!req.file) {
       res.status(400).json({ error: "No file uploaded" });
       return;
     }
 
-    if (!req.body.userId) {
-      res.status(400).json({ error: "User ID required" });
+    const metaParsed = UploadMetadataSchema.safeParse(req.body || {});
+    if (!metaParsed.success) {
+      res.status(400).json({ error: "Invalid upload metadata" });
       return;
     }
 
-    // Extract text from document, preferring the AWS document pipeline when configured.
-    const text = await extractTextWithFallback({
+    if (!validateFileMagicBytes(req.file.buffer, req.file.mimetype)) {
+      res.status(400).json({ error: "File contents do not match the declared file type." });
+      return;
+    }
+
+    const extracted = await extractDocumentWithMetadata({
       fileBuffer: req.file.buffer,
       mimeType: req.file.mimetype,
-      userId: Number(req.body.userId),
+      userId: user.id,
       fileName: req.file.originalname,
     });
-    const cleanedText = DocumentProcessor.cleanText(text);
 
-    // Save contract to database
-    const [contract] = await db.insert(contractsTable).values({
-      userId: parseInt(req.body.userId),
-      title: req.body.title || req.file.originalname,
-      fileName: req.file.originalname,
-      fileType: req.file.mimetype,
-      fileSize: req.file.size,
-      content: cleanedText,
+    if (!extracted.fullText || extracted.fullText.length < 20) {
+      res.status(422).json({ error: "Could not extract readable text from the uploaded file." });
+      return;
+    }
+
+    const [contract] = await db
+      .insert(contractsTable)
+      .values({
+        userId: user.id,
+        title: metaParsed.data.title || req.file.originalname,
+        fileName: req.file.originalname,
+        fileType: req.file.mimetype,
+        fileSize: req.file.size,
+        storageKey: extracted.storageKey || null,
+        content: extracted.fullText,
+        status: "processing",
+      })
+      .returning();
+
+    processContract(contract.id, extracted.fullText, extracted.pages).catch((err) => {
+      logger.error({ contractId: contract.id, err }, "Background contract processing failed");
+    });
+
+    res.status(201).json({
+      contractId: contract.id,
       status: "processing",
-    }).returning();
-
-    // Process document in background (chunking and embeddings)
-    processContract(contract.id, cleanedText).catch(console.error);
-
-    res.json({ contractId: contract.id, status: "processing" });
+      pageCount: extracted.pageCount,
+    });
   } catch (error) {
-    console.error("Upload error:", error);
+    logger.error({ err: error }, "Contract upload error");
     res.status(500).json({ error: "Failed to upload contract" });
   }
 });
 
-// Get all contracts for a user
-router.get("/user/:userId", async (req, res): Promise<void> => {
+// List contracts for the authenticated user
+router.get("/", requireAuth, async (req, res): Promise<void> => {
   try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
     const contracts = await db
       .select()
       .from(contractsTable)
-      .where(eq(contractsTable.userId, parseInt(req.params.userId)))
-      .orderBy(contractsTable.uploadedAt);
+      .where(eq(contractsTable.userId, user.id))
+      .orderBy(desc(contractsTable.uploadedAt));
 
     res.json(contracts);
   } catch (error) {
-    console.error("Get contracts error:", error);
+    logger.error({ err: error }, "Get contracts error");
     res.status(500).json({ error: "Failed to fetch contracts" });
   }
 });
 
-// Get single contract
-router.get("/:id", async (req, res): Promise<void> => {
+// Legacy user route protected with ownership verification
+router.get("/user/:userId", requireAuth, async (req, res): Promise<void> => {
   try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    const requestedUserId = parsePositiveIntId(req.params.userId);
+    if (!requestedUserId) {
+      res.status(400).json({ error: "Invalid user ID" });
+      return;
+    }
+
+    if (requestedUserId !== user.id) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+
+    const contracts = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.userId, user.id))
+      .orderBy(desc(contractsTable.uploadedAt));
+
+    res.json(contracts);
+  } catch (error) {
+    logger.error({ err: error }, "Get contracts error");
+    res.status(500).json({ error: "Failed to fetch contracts" });
+  }
+});
+
+// Explain clause (authenticated + Zod validated)
+router.post("/explain", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const parsed = ExplainClauseSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid clause payload" });
+      return;
+    }
+
+    const explanation = await aiService.explainClause(parsed.data.clause);
+    res.json({ explanation });
+  } catch (error) {
+    logger.error({ err: error }, "Explain clause error");
+    res.status(500).json({ error: "Failed to explain clause" });
+  }
+});
+
+// Generate negotiation suggestions (authenticated + Zod validated)
+router.post("/negotiate", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const parsed = NegotiateClauseSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid negotiation payload" });
+      return;
+    }
+
+    const suggestions = await aiService.generateNegotiationSuggestions(
+      parsed.data.clause,
+      parsed.data.position,
+    );
+    res.json(suggestions);
+  } catch (error) {
+    logger.error({ err: error }, "Negotiation suggestions error");
+    res.status(500).json({ error: "Failed to generate suggestions" });
+  }
+});
+
+// Get single contract (owner only)
+router.get("/:id", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    const contractId = parsePositiveIntId(req.params.id);
+    if (!contractId) {
+      res.status(400).json({ error: "Invalid contract ID" });
+      return;
+    }
+
     const [contract] = await db
       .select()
       .from(contractsTable)
-      .where(eq(contractsTable.id, parseInt(req.params.id)));
+      .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
     if (!contract) {
       res.status(404).json({ error: "Contract not found" });
@@ -92,18 +396,115 @@ router.get("/:id", async (req, res): Promise<void> => {
 
     res.json(contract);
   } catch (error) {
-    console.error("Get contract error:", error);
+    logger.error({ err: error }, "Get contract error");
     res.status(500).json({ error: "Failed to fetch contract" });
   }
 });
 
-// Analyze contract
-router.post("/:id/analyze", async (req, res): Promise<void> => {
+// Presigned download URL for stored raw contract (owner only)
+router.get("/:id/download-url", requireAuth, async (req, res): Promise<void> => {
   try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    const contractId = parsePositiveIntId(req.params.id);
+    if (!contractId) {
+      res.status(400).json({ error: "Invalid contract ID" });
+      return;
+    }
+
     const [contract] = await db
       .select()
       .from(contractsTable)
-      .where(eq(contractsTable.id, parseInt(req.params.id)));
+      .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
+
+    if (!contract) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    if (!contract.storageKey || !s3Service.isEnabled()) {
+      res.status(404).json({ error: "Original binary file is not stored in object storage." });
+      return;
+    }
+
+    const presigned = await s3Service.createPresignedDownloadUrl({
+      userId: user.id,
+      storageKey: contract.storageKey,
+      downloadFileName: contract.fileName,
+    });
+
+    res.json(presigned);
+  } catch (error) {
+    logger.error({ err: error }, "Presigned download URL error");
+    res.status(500).json({ error: "Failed to generate download URL" });
+  }
+});
+
+// Delete contract, chunks, embeddings, analyses, and S3/R2 object (owner only)
+router.delete("/:id", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    const contractId = parsePositiveIntId(req.params.id);
+    if (!contractId) {
+      res.status(400).json({ error: "Invalid contract ID" });
+      return;
+    }
+
+    const [contract] = await db
+      .select()
+      .from(contractsTable)
+      .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
+
+    if (!contract) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    const chunkRows = await db
+      .select({ id: contractChunksTable.id })
+      .from(contractChunksTable)
+      .where(eq(contractChunksTable.contractId, contractId));
+
+    const chunkIds = chunkRows.map((c) => c.id);
+    if (chunkIds.length > 0) {
+      await db.delete(contractEmbeddingsTable).where(inArray(contractEmbeddingsTable.chunkId, chunkIds));
+    }
+    await db.delete(contractChunksTable).where(eq(contractChunksTable.contractId, contractId));
+    await db.delete(contractAnalysesTable).where(eq(contractAnalysesTable.contractId, contractId));
+    await db.delete(contractsTable).where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
+
+    if (contract.storageKey && s3Service.isEnabled()) {
+      await s3Service.deleteObject(contract.storageKey).catch((err) => {
+        logger.warn({ contractId, storageKey: contract.storageKey, err }, "Failed to delete S3/R2 object");
+      });
+    }
+
+    res.status(204).send();
+  } catch (error) {
+    logger.error({ err: error }, "Delete contract error");
+    res.status(500).json({ error: "Failed to delete contract" });
+  }
+});
+
+// Analyze contract (owner only)
+router.post("/:id/analyze", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    const contractId = parsePositiveIntId(req.params.id);
+    if (!contractId) {
+      res.status(400).json({ error: "Invalid contract ID" });
+      return;
+    }
+
+    const [contract] = await db
+      .select()
+      .from(contractsTable)
+      .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
     if (!contract) {
       res.status(404).json({ error: "Contract not found" });
@@ -113,101 +514,130 @@ router.post("/:id/analyze", async (req, res): Promise<void> => {
     const analysis = await aiService.analyzeContract(contract.content);
     res.json(analysis);
   } catch (error) {
-    console.error("Analyze contract error:", error);
+    logger.error({ err: error }, "Analyze contract error");
     res.status(500).json({ error: "Failed to analyze contract" });
   }
 });
 
-// Explain clause
-router.post("/explain", async (req, res): Promise<void> => {
+// RAG query against contract (owner only + pgvector retrieval + page citations + Zod validated)
+router.post("/:id/query", requireAuth, async (req, res): Promise<void> => {
   try {
-    const { clause } = req.body;
-    if (!clause) {
-      res.status(400).json({ error: "Clause text required" });
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    const contractId = parsePositiveIntId(req.params.id);
+    if (!contractId) {
+      res.status(400).json({ error: "Invalid contract ID" });
       return;
     }
 
-    const explanation = await aiService.explainClause(clause);
-    res.json({ explanation });
-  } catch (error) {
-    console.error("Explain clause error:", error);
-    res.status(500).json({ error: "Failed to explain clause" });
-  }
-});
-
-// RAG query
-router.post("/:id/query", async (req, res): Promise<void> => {
-  try {
-    const { question } = req.body;
-    if (!question) {
-      res.status(400).json({ error: "Question required" });
+    const parsed = QueryContractSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid query payload" });
       return;
     }
 
-    const contractId = Number.parseInt(req.params.id, 10);
-    const relevantChunks = await retrieveRelevantContractChunks(contractId, question, 5);
+    const [contract] = await db
+      .select()
+      .from(contractsTable)
+      .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
-    const answer = await aiService.ragQuery(question, relevantChunks);
-    res.json({ answer });
+    if (!contract) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    const relevantChunks = await retrieveRelevantContractChunks(contractId, parsed.data.question, 5);
+    if (relevantChunks.length === 0) {
+      res.json({
+        answer:
+          "I could not find relevant sections in this contract to answer your question reliably.",
+        sources: [],
+      });
+      return;
+    }
+
+    const answer = await aiService.ragQuery(parsed.data.question, relevantChunks);
+    res.json({
+      answer,
+      sources: relevantChunks.map((c, idx) => ({
+        citationNumber: idx + 1,
+        contractTitle: contract.title,
+        pageNumber: c.metadata?.pageNumber ?? 1,
+        chunkIndex: c.metadata?.chunkIndex ?? idx,
+        excerpt: c.content.slice(0, 220),
+        relevanceScore: typeof c.score === "number" ? Number(c.score.toFixed(3)) : undefined,
+      })),
+    });
   } catch (error) {
-    console.error("RAG query error:", error);
+    logger.error({ err: error }, "RAG query error");
     res.status(500).json({ error: "Failed to process query" });
   }
 });
 
-// Generate negotiation suggestions
-router.post("/negotiate", async (req, res): Promise<void> => {
+// Background processing function preserving page numbers and storing both pgvector and JSON fallback
+async function processContract(contractId: number, content: string, pages: ExtractedPage[] = []) {
   try {
-    const { clause, position } = req.body;
-    if (!clause || !position) {
-      res.status(400).json({ error: "Clause and position required" });
-      return;
+    const chunkEntries: Array<{ text: string; pageNumber: number }> = [];
+
+    if (pages.length > 0) {
+      for (const page of pages) {
+        const pageChunks = await aiService.chunkText(page.text);
+        for (const text of pageChunks) {
+          chunkEntries.push({ text, pageNumber: page.pageNumber });
+        }
+      }
+    } else {
+      const chunks = await aiService.chunkText(content);
+      for (const text of chunks) {
+        chunkEntries.push({ text, pageNumber: 1 });
+      }
     }
 
-    const suggestions = await aiService.generateNegotiationSuggestions(clause, position);
-    res.json(suggestions);
-  } catch (error) {
-    console.error("Negotiation suggestions error:", error);
-    res.status(500).json({ error: "Failed to generate suggestions" });
-  }
-});
+    for (let i = 0; i < chunkEntries.length; i++) {
+      const entry = chunkEntries[i];
+      const [chunk] = await db
+        .insert(contractChunksTable)
+        .values({
+          contractId,
+          content: entry.text,
+          chunkIndex: i,
+          metadata: {
+            chunkSize: entry.text.length,
+            pageNumber: entry.pageNumber,
+          },
+        })
+        .returning();
 
-// Background processing function
-async function processContract(contractId: number, content: string) {
-  try {
-    // Chunk the text
-    const chunks = await aiService.chunkText(content);
+      const embedResult = await embeddingService.embedWithMetadata(entry.text);
 
-    // Save chunks to database
-    for (let i = 0; i < chunks.length; i++) {
-      const [chunk] = await db.insert(contractChunksTable).values({
-        contractId,
-        content: chunks[i],
-        chunkIndex: i,
-        metadata: { chunkSize: chunks[i].length },
-      }).returning();
-
-      // Generate embedding for each chunk
-      const embedding = await aiService.generateEmbedding(chunks[i]);
-      
       await db.insert(contractEmbeddingsTable).values({
         chunkId: chunk.id,
-        embedding: JSON.stringify(embedding),
-        model: "text-embedding-3-small",
+        embedding: JSON.stringify(embedResult.vector),
+        embeddingVector: embedResult.vector,
+        model: embedResult.model,
       });
     }
 
-    // Update contract status
     await db
       .update(contractsTable)
-      .set({ 
+      .set({
         status: "ready",
         processedAt: new Date(),
       })
       .where(eq(contractsTable.id, contractId));
 
+    cloudwatchService.recordDocumentProcessing({
+      status: "success",
+      fileBytes: content.length,
+      storageProvider: config.STORAGE_PROVIDER,
+    });
   } catch (error) {
-    console.error("Process contract error:", error);
+    logger.error({ contractId, err: error }, "Process contract error");
+    cloudwatchService.recordDocumentProcessing({
+      status: "failure",
+      storageProvider: config.STORAGE_PROVIDER,
+    });
     await db
       .update(contractsTable)
       .set({ status: "error" })

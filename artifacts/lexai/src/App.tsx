@@ -133,7 +133,12 @@ function ClerkQueryClientCacheInvalidator() {
   return null;
 }
 
-import { setAuthTokenGetter } from "@workspace/api-client-react";
+import { setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react";
+
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+if (apiBaseUrl) {
+  setBaseUrl(apiBaseUrl);
+}
 
 function AuthTokenProvider() {
   const { getToken } = useAuth();

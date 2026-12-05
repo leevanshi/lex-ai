@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import { db, usersTable, documentsTable, aiDraftsTable } from "@workspace/db";
 import { eq, desc, and, sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -338,6 +339,12 @@ router.get("/documents/:id/download", requireAuth, async (req, res): Promise<voi
   });
 });
 
+const AiDraftBodySchema = z.object({
+  prompt: z.string().trim().min(3, "Prompt must be at least 3 characters").max(5000),
+  documentId: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).optional(),
+  context: z.string().max(10000).optional(),
+});
+
 // AI Draft generation
 router.post("/documents/ai-draft", requireAuth, async (req, res): Promise<void> => {
   const clerkUserId = (req as any).clerkUserId as string;
@@ -347,19 +354,28 @@ router.post("/documents/ai-draft", requireAuth, async (req, res): Promise<void> 
     return;
   }
 
-  const { prompt, documentId, context } = req.body;
-  if (!prompt) {
-    res.status(400).json({ error: "Prompt required" });
+  const parsed = AiDraftBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid prompt payload" });
     return;
   }
+
+  const { prompt, documentId, context } = parsed.data;
 
   try {
     const result = await aiService.generateDraft(prompt, context);
 
     // Save draft to database
+    const parsedDocId =
+      typeof documentId === "number"
+        ? documentId
+        : typeof documentId === "string"
+          ? Number.parseInt(documentId, 10)
+          : null;
+
     const [draft] = await db.insert(aiDraftsTable).values({
       userId: user[0].id,
-      documentId: documentId ? parseInt(documentId) : null,
+      documentId: parsedDocId,
       prompt,
       generatedContent: result.content,
       model: "gpt-4o",

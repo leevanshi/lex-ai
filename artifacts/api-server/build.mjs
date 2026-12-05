@@ -18,6 +18,8 @@ async function buildAll() {
     entryPoints: [
       path.resolve(artifactDir, "src/index.ts"),
       path.resolve(artifactDir, "src/lib/ingestion/test-ingestion.ts"),
+      path.resolve(artifactDir, "src/lib/seed-db.ts"),
+      path.resolve(artifactDir, "src/lib/evaluate-rag.ts"),
     ],
     platform: "node",
     bundle: true,

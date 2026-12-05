@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, vector, index, integer, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, vector, index, uniqueIndex, integer, jsonb } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -21,7 +22,12 @@ export const legalDocumentsTable = pgTable("legal_documents", {
   status: text("status").notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
-});
+}, (table) => [
+  index("docJurisdictionIdx").on(table.jurisdiction),
+  index("docTypeIdx").on(table.documentType),
+  index("docActNameIdx").on(table.actName),
+  uniqueIndex("docChecksumUniqueIdx").on(table.checksum),
+]);
 
 export const legalChunksTable = pgTable("legal_chunks", {
   id: text("id").primaryKey(),
@@ -35,6 +41,8 @@ export const legalChunksTable = pgTable("legal_chunks", {
   normalizedContent: text("normalized_content"),
   tokenCount: integer("token_count"),
   contentHash: text("content_hash"),
+  embeddingModel: text("embedding_model"),
+  embeddingVersion: text("embedding_version"),
   // using 1536 as standard for text-embedding-3-small and titan-embed-text-v1
   embedding: vector("embedding", { dimensions: 1536 }).notNull(),
   metadata: jsonb("metadata"),
@@ -42,7 +50,9 @@ export const legalChunksTable = pgTable("legal_chunks", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (table) => [
   index("embeddingIndex").using("hnsw", table.embedding.op("vector_cosine_ops")),
+  index("chunkContentFtsIdx").using("gin", sql`to_tsvector('english', ${table.content})`),
   index("documentIdIndex").on(table.documentId),
+  uniqueIndex("chunkDocHashUniqueIdx").on(table.documentId, table.contentHash),
 ]);
 
 export const citationsTable = pgTable("citations", {
@@ -54,10 +64,30 @@ export const citationsTable = pgTable("citations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const ingestionJobsTable = pgTable("ingestion_jobs", {
+  id: text("id").primaryKey(),
+  documentId: text("document_id"),
+  title: text("title").notNull(),
+  documentType: text("document_type").notNull(),
+  sourceUrl: text("source_url"),
+  status: text("status").notNull().default("pending"), // pending, processing, completed, failed, skipped
+  retryCount: integer("retry_count").notNull().default(0),
+  totalChunks: integer("total_chunks").notNull().default(0),
+  durationMs: integer("duration_ms"),
+  errorReason: text("error_reason"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [
+  index("ingestionJobStatusIdx").on(table.status),
+  index("ingestionJobDocIdx").on(table.documentId),
+]);
+
 export const insertLegalDocumentSchema = createInsertSchema(legalDocumentsTable);
 export const insertLegalChunkSchema = createInsertSchema(legalChunksTable);
 export const insertCitationSchema = createInsertSchema(citationsTable);
+export const insertIngestionJobSchema = createInsertSchema(ingestionJobsTable);
 
 export type LegalDocument = typeof legalDocumentsTable.$inferSelect;
 export type LegalChunkRecord = typeof legalChunksTable.$inferSelect;
 export type CitationRecord = typeof citationsTable.$inferSelect;
+export type IngestionJobRecord = typeof ingestionJobsTable.$inferSelect;

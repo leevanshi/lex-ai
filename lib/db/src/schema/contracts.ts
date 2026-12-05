@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, timestamp, jsonb, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, timestamp, jsonb, boolean, vector, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -10,6 +10,7 @@ export const contractsTable = pgTable("contracts", {
   fileName: text("file_name").notNull(),
   fileType: text("file_type").notNull(),
   fileSize: integer("file_size").notNull(),
+  storageKey: text("storage_key"),
   content: text("content").notNull(),
   status: text("status").notNull().default("processing"), // processing, ready, error
   uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
@@ -28,10 +29,14 @@ export const contractChunksTable = pgTable("contract_chunks", {
 export const contractEmbeddingsTable = pgTable("contract_embeddings", {
   id: serial("id").primaryKey(),
   chunkId: integer("chunk_id").notNull().references(() => contractChunksTable.id),
-  embedding: text("embedding").notNull(), // Store as JSON string
+  embedding: text("embedding").notNull(), // Store as JSON string for fallback/compatibility
+  embeddingVector: vector("embedding_vector", { dimensions: 1536 }),
   model: text("model").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  index("contractEmbeddingVectorIdx").using("hnsw", table.embeddingVector.op("vector_cosine_ops")),
+  index("contractEmbeddingChunkIdx").on(table.chunkId),
+]);
 
 export const contractAnalysesTable = pgTable("contract_analyses", {
   id: serial("id").primaryKey(),

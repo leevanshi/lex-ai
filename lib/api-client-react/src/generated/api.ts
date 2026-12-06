@@ -20,8 +20,16 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AiDraft,
+  AiDraftInput,
+  AiDraftResult,
+  AskLegalInput,
+  AskLegalResponse,
+  ConfirmContractUploadInput,
+  ConfirmContractUploadResponse,
   Contract,
   ContractAnalysisResponse,
+  ContractDownloadUrlResponse,
   ContractUploadResponse,
   DashboardStats,
   Document,
@@ -32,9 +40,13 @@ import type {
   ExplainClause200,
   ExplainClauseBody,
   HealthStatus,
+  IngestLegalDocumentInput,
+  IngestionJobResult,
   ListDocumentsParams,
   NegotiateClauseBody,
   NegotiationResponse,
+  PresignContractUploadInput,
+  PresignContractUploadResult,
   RAGQueryInput,
   RAGQueryResponse,
   Subscription,
@@ -121,6 +133,83 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getHealthCheckQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getGetHealthUrl = () => {
+
+
+
+
+  return `/api/health`
+}
+
+/**
+ * @summary Health check alias
+ */
+export const getHealth = async ( options?: RequestInit): Promise<HealthStatus> => {
+
+  return customFetch<HealthStatus>(getGetHealthUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHealthQueryKey = () => {
+    return [
+    `/api/health`
+    ] as const;
+    }
+
+
+export const getGetHealthQueryOptions = <TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHealthQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHealth>>> = ({ signal }) => getHealth({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getHealth>>>
+export type GetHealthQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Health check alias
+ */
+
+export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetHealthQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -1187,6 +1276,296 @@ export function useGetDocumentTypes<TData = Awaited<ReturnType<typeof getDocumen
 
 
 
+export const getCreateAiDraftUrl = () => {
+
+
+
+
+  return `/api/documents/ai-draft`
+}
+
+/**
+ * @summary Generate an AI legal draft
+ */
+export const createAiDraft = async (aiDraftInput: AiDraftInput, options?: RequestInit): Promise<AiDraftResult> => {
+
+  return customFetch<AiDraftResult>(getCreateAiDraftUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      aiDraftInput,)
+  }
+);}
+
+
+
+
+export const getCreateAiDraftMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAiDraft>>, TError,{data: BodyType<AiDraftInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAiDraft>>, TError,{data: BodyType<AiDraftInput>}, TContext> => {
+
+const mutationKey = ['createAiDraft'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAiDraft>>, {data: BodyType<AiDraftInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAiDraft(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAiDraftMutationResult = NonNullable<Awaited<ReturnType<typeof createAiDraft>>>
+    export type CreateAiDraftMutationBody = BodyType<AiDraftInput>
+    export type CreateAiDraftMutationError = ErrorType<void>
+
+    /**
+ * @summary Generate an AI legal draft
+ */
+export const useCreateAiDraft = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAiDraft>>, TError,{data: BodyType<AiDraftInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createAiDraft>>,
+        TError,
+        {data: BodyType<AiDraftInput>},
+        TContext
+      > => {
+      return useMutation(getCreateAiDraftMutationOptions(options));
+    }
+
+export const getListAiDraftsUrl = () => {
+
+
+
+
+  return `/api/ai-drafts`
+}
+
+/**
+ * @summary List AI drafts for the current user
+ */
+export const listAiDrafts = async ( options?: RequestInit): Promise<AiDraft[]> => {
+
+  return customFetch<AiDraft[]>(getListAiDraftsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAiDraftsQueryKey = () => {
+    return [
+    `/api/ai-drafts`
+    ] as const;
+    }
+
+
+export const getListAiDraftsQueryOptions = <TData = Awaited<ReturnType<typeof listAiDrafts>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAiDrafts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAiDraftsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAiDrafts>>> = ({ signal }) => listAiDrafts({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAiDrafts>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAiDraftsQueryResult = NonNullable<Awaited<ReturnType<typeof listAiDrafts>>>
+export type ListAiDraftsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List AI drafts for the current user
+ */
+
+export function useListAiDrafts<TData = Awaited<ReturnType<typeof listAiDrafts>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAiDrafts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAiDraftsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getPresignContractUploadUrl = () => {
+
+
+
+
+  return `/api/contracts/presign-upload`
+}
+
+/**
+ * @summary Request a presigned S3/R2 URL for direct contract upload
+ */
+export const presignContractUpload = async (presignContractUploadInput: PresignContractUploadInput, options?: RequestInit): Promise<PresignContractUploadResult> => {
+
+  return customFetch<PresignContractUploadResult>(getPresignContractUploadUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      presignContractUploadInput,)
+  }
+);}
+
+
+
+
+export const getPresignContractUploadMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof presignContractUpload>>, TError,{data: BodyType<PresignContractUploadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof presignContractUpload>>, TError,{data: BodyType<PresignContractUploadInput>}, TContext> => {
+
+const mutationKey = ['presignContractUpload'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof presignContractUpload>>, {data: BodyType<PresignContractUploadInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  presignContractUpload(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PresignContractUploadMutationResult = NonNullable<Awaited<ReturnType<typeof presignContractUpload>>>
+    export type PresignContractUploadMutationBody = BodyType<PresignContractUploadInput>
+    export type PresignContractUploadMutationError = ErrorType<void>
+
+    /**
+ * @summary Request a presigned S3/R2 URL for direct contract upload
+ */
+export const usePresignContractUpload = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof presignContractUpload>>, TError,{data: BodyType<PresignContractUploadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof presignContractUpload>>,
+        TError,
+        {data: BodyType<PresignContractUploadInput>},
+        TContext
+      > => {
+      return useMutation(getPresignContractUploadMutationOptions(options));
+    }
+
+export const getConfirmContractUploadUrl = () => {
+
+
+
+
+  return `/api/contracts/confirm-upload`
+}
+
+/**
+ * @summary Confirm a direct presigned contract upload and start processing
+ */
+export const confirmContractUpload = async (confirmContractUploadInput: ConfirmContractUploadInput, options?: RequestInit): Promise<ConfirmContractUploadResponse> => {
+
+  return customFetch<ConfirmContractUploadResponse>(getConfirmContractUploadUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      confirmContractUploadInput,)
+  }
+);}
+
+
+
+
+export const getConfirmContractUploadMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmContractUpload>>, TError,{data: BodyType<ConfirmContractUploadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmContractUpload>>, TError,{data: BodyType<ConfirmContractUploadInput>}, TContext> => {
+
+const mutationKey = ['confirmContractUpload'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmContractUpload>>, {data: BodyType<ConfirmContractUploadInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  confirmContractUpload(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmContractUploadMutationResult = NonNullable<Awaited<ReturnType<typeof confirmContractUpload>>>
+    export type ConfirmContractUploadMutationBody = BodyType<ConfirmContractUploadInput>
+    export type ConfirmContractUploadMutationError = ErrorType<void>
+
+    /**
+ * @summary Confirm a direct presigned contract upload and start processing
+ */
+export const useConfirmContractUpload = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmContractUpload>>, TError,{data: BodyType<ConfirmContractUploadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof confirmContractUpload>>,
+        TError,
+        {data: BodyType<ConfirmContractUploadInput>},
+        TContext
+      > => {
+      return useMutation(getConfirmContractUploadMutationOptions(options));
+    }
+
 export const getUploadContractUrl = () => {
 
 
@@ -1201,7 +1580,6 @@ export const getUploadContractUrl = () => {
 export const uploadContract = async (uploadContractBody: UploadContractBody, options?: RequestInit): Promise<ContractUploadResponse> => {
     const formData = new FormData();
 formData.append(`file`, uploadContractBody.file);
-formData.append(`userId`, uploadContractBody.userId);
 if(uploadContractBody.title !== undefined) {
  formData.append(`title`, uploadContractBody.title);
  }
@@ -1264,6 +1642,83 @@ export const useUploadContract = <TError = ErrorType<void>,
       return useMutation(getUploadContractMutationOptions(options));
     }
 
+export const getListMyContractsUrl = () => {
+
+
+
+
+  return `/api/contracts`
+}
+
+/**
+ * @summary List all uploaded contracts for the authenticated user
+ */
+export const listMyContracts = async ( options?: RequestInit): Promise<Contract[]> => {
+
+  return customFetch<Contract[]>(getListMyContractsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListMyContractsQueryKey = () => {
+    return [
+    `/api/contracts`
+    ] as const;
+    }
+
+
+export const getListMyContractsQueryOptions = <TData = Awaited<ReturnType<typeof listMyContracts>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyContracts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMyContractsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMyContracts>>> = ({ signal }) => listMyContracts({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMyContracts>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListMyContractsQueryResult = NonNullable<Awaited<ReturnType<typeof listMyContracts>>>
+export type ListMyContractsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List all uploaded contracts for the authenticated user
+ */
+
+export function useListMyContracts<TData = Awaited<ReturnType<typeof listMyContracts>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyContracts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListMyContractsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
 export const getListContractsUrl = (userId: number,) => {
 
 
@@ -1297,7 +1752,7 @@ export const getListContractsQueryKey = (userId: number,) => {
     }
 
 
-export const getListContractsQueryOptions = <TData = Awaited<ReturnType<typeof listContracts>>, TError = ErrorType<unknown>>(userId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listContracts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListContractsQueryOptions = <TData = Awaited<ReturnType<typeof listContracts>>, TError = ErrorType<void>>(userId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listContracts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1316,14 +1771,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListContractsQueryResult = NonNullable<Awaited<ReturnType<typeof listContracts>>>
-export type ListContractsQueryError = ErrorType<unknown>
+export type ListContractsQueryError = ErrorType<void>
 
 
 /**
  * @summary List all uploaded contracts for a user
  */
 
-export function useListContracts<TData = Awaited<ReturnType<typeof listContracts>>, TError = ErrorType<unknown>>(
+export function useListContracts<TData = Awaited<ReturnType<typeof listContracts>>, TError = ErrorType<void>>(
  userId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listContracts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -1406,6 +1861,153 @@ export function useGetContract<TData = Awaited<ReturnType<typeof getContract>>, 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetContractQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getDeleteContractUrl = (id: number,) => {
+
+
+
+
+  return `/api/contracts/${id}`
+}
+
+/**
+ * @summary Delete a contract and its indexed chunks
+ */
+export const deleteContract = async (id: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeleteContractUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeleteContractMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteContract>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteContract>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteContract'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteContract>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteContract(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteContractMutationResult = NonNullable<Awaited<ReturnType<typeof deleteContract>>>
+
+    export type DeleteContractMutationError = ErrorType<void>
+
+    /**
+ * @summary Delete a contract and its indexed chunks
+ */
+export const useDeleteContract = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteContract>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteContract>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteContractMutationOptions(options));
+    }
+
+export const getGetContractDownloadUrlUrl = (id: number,) => {
+
+
+
+
+  return `/api/contracts/${id}/download-url`
+}
+
+/**
+ * @summary Get a presigned download URL for a stored contract binary
+ */
+export const getContractDownloadUrl = async (id: number, options?: RequestInit): Promise<ContractDownloadUrlResponse> => {
+
+  return customFetch<ContractDownloadUrlResponse>(getGetContractDownloadUrlUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetContractDownloadUrlQueryKey = (id: number,) => {
+    return [
+    `/api/contracts/${id}/download-url`
+    ] as const;
+    }
+
+
+export const getGetContractDownloadUrlQueryOptions = <TData = Awaited<ReturnType<typeof getContractDownloadUrl>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getContractDownloadUrl>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetContractDownloadUrlQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getContractDownloadUrl>>> = ({ signal }) => getContractDownloadUrl(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getContractDownloadUrl>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetContractDownloadUrlQueryResult = NonNullable<Awaited<ReturnType<typeof getContractDownloadUrl>>>
+export type GetContractDownloadUrlQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get a presigned download URL for a stored contract binary
+ */
+
+export function useGetContractDownloadUrl<TData = Awaited<ReturnType<typeof getContractDownloadUrl>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getContractDownloadUrl>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetContractDownloadUrlQueryOptions(id,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -1700,5 +2302,218 @@ export const useNegotiateClause = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getNegotiateClauseMutationOptions(options));
+    }
+
+export const getAskLegalQuestionUrl = () => {
+
+
+
+
+  return `/api/ask`
+}
+
+/**
+ * @summary Ask a grounded Indian legal question with hybrid RAG and verified citations
+ */
+export const askLegalQuestion = async (askLegalInput: AskLegalInput, options?: RequestInit): Promise<AskLegalResponse> => {
+
+  return customFetch<AskLegalResponse>(getAskLegalQuestionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      askLegalInput,)
+  }
+);}
+
+
+
+
+export const getAskLegalQuestionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof askLegalQuestion>>, TError,{data: BodyType<AskLegalInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof askLegalQuestion>>, TError,{data: BodyType<AskLegalInput>}, TContext> => {
+
+const mutationKey = ['askLegalQuestion'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof askLegalQuestion>>, {data: BodyType<AskLegalInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  askLegalQuestion(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AskLegalQuestionMutationResult = NonNullable<Awaited<ReturnType<typeof askLegalQuestion>>>
+    export type AskLegalQuestionMutationBody = BodyType<AskLegalInput>
+    export type AskLegalQuestionMutationError = ErrorType<void>
+
+    /**
+ * @summary Ask a grounded Indian legal question with hybrid RAG and verified citations
+ */
+export const useAskLegalQuestion = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof askLegalQuestion>>, TError,{data: BodyType<AskLegalInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof askLegalQuestion>>,
+        TError,
+        {data: BodyType<AskLegalInput>},
+        TContext
+      > => {
+      return useMutation(getAskLegalQuestionMutationOptions(options));
+    }
+
+export const getStreamLegalQuestionUrl = () => {
+
+
+
+
+  return `/api/ask/stream`
+}
+
+/**
+ * @summary Stream a grounded Indian legal answer via Server-Sent Events (SSE)
+ */
+export const streamLegalQuestion = async (askLegalInput: AskLegalInput, options?: RequestInit): Promise<string> => {
+
+  return customFetch<string>(getStreamLegalQuestionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      askLegalInput,)
+  }
+);}
+
+
+
+
+export const getStreamLegalQuestionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof streamLegalQuestion>>, TError,{data: BodyType<AskLegalInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof streamLegalQuestion>>, TError,{data: BodyType<AskLegalInput>}, TContext> => {
+
+const mutationKey = ['streamLegalQuestion'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof streamLegalQuestion>>, {data: BodyType<AskLegalInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  streamLegalQuestion(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StreamLegalQuestionMutationResult = NonNullable<Awaited<ReturnType<typeof streamLegalQuestion>>>
+    export type StreamLegalQuestionMutationBody = BodyType<AskLegalInput>
+    export type StreamLegalQuestionMutationError = ErrorType<void>
+
+    /**
+ * @summary Stream a grounded Indian legal answer via Server-Sent Events (SSE)
+ */
+export const useStreamLegalQuestion = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof streamLegalQuestion>>, TError,{data: BodyType<AskLegalInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof streamLegalQuestion>>,
+        TError,
+        {data: BodyType<AskLegalInput>},
+        TContext
+      > => {
+      return useMutation(getStreamLegalQuestionMutationOptions(options));
+    }
+
+export const getIngestLegalDocumentUrl = () => {
+
+
+
+
+  return `/api/ingest`
+}
+
+/**
+ * @summary Ingest a legal document (URL or raw text) into the pgvector legal corpus
+ */
+export const ingestLegalDocument = async (ingestLegalDocumentInput: IngestLegalDocumentInput, options?: RequestInit): Promise<IngestionJobResult> => {
+
+  return customFetch<IngestionJobResult>(getIngestLegalDocumentUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      ingestLegalDocumentInput,)
+  }
+);}
+
+
+
+
+export const getIngestLegalDocumentMutationOptions = <TError = ErrorType<void | IngestionJobResult>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestLegalDocument>>, TError,{data: BodyType<IngestLegalDocumentInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ingestLegalDocument>>, TError,{data: BodyType<IngestLegalDocumentInput>}, TContext> => {
+
+const mutationKey = ['ingestLegalDocument'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ingestLegalDocument>>, {data: BodyType<IngestLegalDocumentInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  ingestLegalDocument(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type IngestLegalDocumentMutationResult = NonNullable<Awaited<ReturnType<typeof ingestLegalDocument>>>
+    export type IngestLegalDocumentMutationBody = BodyType<IngestLegalDocumentInput>
+    export type IngestLegalDocumentMutationError = ErrorType<void | IngestionJobResult>
+
+    /**
+ * @summary Ingest a legal document (URL or raw text) into the pgvector legal corpus
+ */
+export const useIngestLegalDocument = <TError = ErrorType<void | IngestionJobResult>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestLegalDocument>>, TError,{data: BodyType<IngestLegalDocumentInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof ingestLegalDocument>>,
+        TError,
+        {data: BodyType<IngestLegalDocumentInput>},
+        TContext
+      > => {
+      return useMutation(getIngestLegalDocumentMutationOptions(options));
     }
 

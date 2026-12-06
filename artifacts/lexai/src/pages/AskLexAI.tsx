@@ -19,54 +19,12 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
-import { customFetch } from "@workspace/api-client-react";
+import {
+  askLegalQuestion,
+  type AskLegalResponse,
+  type VerifiedCitation,
+} from "@workspace/api-client-react";
 import { motion, AnimatePresence } from "framer-motion";
-
-interface VerifiedCitation {
-  citationNumber: number;
-  chunkId: string;
-  documentId: string;
-  documentTitle: string;
-  actName?: string;
-  section: string;
-  subsection?: string;
-  sourceUrl: string;
-  chunkExcerpt: string;
-  pageNumber?: number;
-  relevanceScore: number;
-  verified: boolean;
-}
-
-interface AskResponsePayload {
-  requestId?: string;
-  question: string;
-  mode: "citizen" | "lawyer";
-  answer: string;
-  summary?: string;
-  citations?: VerifiedCitation[];
-  sources?: VerifiedCitation[];
-  confidence?: number;
-  retrievalMetadata?: {
-    strategy: string;
-    totalCandidates: number;
-    returnedCount: number;
-    rerankerProvider: string;
-    latencyMs: number;
-  };
-  relevantLaw?: Array<{
-    title: string;
-    actName?: string;
-    section: string;
-    subsection?: string;
-    documentType: string;
-    jurisdiction: string;
-    sourceUrl: string;
-    relevanceScore: number;
-  }>;
-  disclaimer: string;
-  clarifyingQuestions?: string[];
-  hasSufficientEvidence: boolean;
-}
 
 type RetrievalStage = "retrieving" | "reranking" | "generating" | null;
 
@@ -113,7 +71,7 @@ export default function AskLexAI() {
   const [stage, setStage] = useState<RetrievalStage>(null);
   const [stageMessage, setStageMessage] = useState<string>("");
   const [streamingText, setStreamingText] = useState<string>("");
-  const [result, setResult] = useState<AskResponsePayload | null>(null);
+  const [result, setResult] = useState<AskLegalResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<number | null>(null);
   const [expandedExcerpts, setExpandedExcerpts] = useState<Record<number, boolean>>({});
@@ -189,11 +147,7 @@ export default function AskLexAI() {
 
       const contentType = response.headers.get("content-type") || "";
       if (!contentType.includes("text/event-stream") || !response.body) {
-        const fallbackPayload = await customFetch<AskResponsePayload>("/api/ask", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question, mode }),
-        });
+        const fallbackPayload = await askLegalQuestion({ question, mode });
         setResult(fallbackPayload);
         return;
       }
@@ -235,7 +189,7 @@ export default function AskLexAI() {
             setStreamingText((prev) => prev + (payload.text || ""));
           } else if (eventName === "final") {
             receivedFinal = true;
-            setResult(payload as AskResponsePayload);
+            setResult(payload as AskLegalResponse);
             setStage(null);
           } else if (eventName === "error") {
             throw new Error(payload.error || "Failed to stream legal analysis.");

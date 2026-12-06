@@ -203,6 +203,8 @@ export interface Contract {
   fileType: string;
   fileSize: number;
   /** @nullable */
+  storageKey?: string | null;
+  /** @nullable */
   content?: string | null;
   status: ContractStatus;
   uploadedAt: string;
@@ -222,14 +224,73 @@ export const ContractUploadResponseStatus = {
 export interface ContractUploadResponse {
   contractId: number;
   status: ContractUploadResponseStatus;
+  pageCount?: number;
+}
+
+export interface PresignContractUploadInput {
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+}
+
+export type PresignContractUploadResultRequiredHeaders = {[key: string]: string};
+
+export interface PresignContractUploadResult {
+  storageEnabled: boolean;
+  fallbackEndpoint?: string;
+  uploadUrl?: string;
+  storageKey?: string;
+  bucket?: string;
+  expiresInSeconds?: number;
+  requiredHeaders?: PresignContractUploadResultRequiredHeaders;
+}
+
+export interface ConfirmContractUploadInput {
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  title?: string;
+}
+
+export type ConfirmContractUploadResponseStatus = typeof ConfirmContractUploadResponseStatus[keyof typeof ConfirmContractUploadResponseStatus];
+
+
+export const ConfirmContractUploadResponseStatus = {
+  processing: 'processing',
+  ready: 'ready',
+  error: 'error',
+} as const;
+
+export interface ConfirmContractUploadResponse {
+  contractId: number;
+  status: ConfirmContractUploadResponseStatus;
+  storageKey: string;
+  pageCount: number;
+}
+
+export interface ContractDownloadUrlResponse {
+  downloadUrl: string;
+  storageKey: string;
+  expiresInSeconds: number;
 }
 
 export interface RAGQueryInput {
   question: string;
 }
 
+export interface ContractQuerySource {
+  citationNumber: number;
+  contractTitle: string;
+  pageNumber: number;
+  chunkIndex: number;
+  excerpt: string;
+  relevanceScore?: number;
+}
+
 export interface RAGQueryResponse {
   answer: string;
+  sources?: ContractQuerySource[];
 }
 
 export type ContractAnalysisResponseRiskLevel = typeof ContractAnalysisResponseRiskLevel[keyof typeof ContractAnalysisResponseRiskLevel];
@@ -263,6 +324,178 @@ export interface NegotiationResponse {
   suggestions: NegotiationResponseSuggestionsItem[];
 }
 
+export interface AiDraftInput {
+  prompt: string;
+  documentId?: number | string;
+  context?: string;
+}
+
+export interface AiDraftResult {
+  id: number;
+  content: string;
+  tokensUsed: number;
+}
+
+export interface AiDraft {
+  id: number;
+  userId: number;
+  /** @nullable */
+  documentId?: number | null;
+  prompt: string;
+  generatedContent: string;
+  model: string;
+  /** @nullable */
+  tokensUsed?: number | null;
+  createdAt: string;
+}
+
+export interface LegalRetrievalFilters {
+  jurisdiction?: string;
+  documentType?: string;
+  court?: string;
+  actName?: string;
+  sectionNumber?: string;
+}
+
+export type AskLegalInputMode = typeof AskLegalInputMode[keyof typeof AskLegalInputMode];
+
+
+export const AskLegalInputMode = {
+  citizen: 'citizen',
+  lawyer: 'lawyer',
+} as const;
+
+export interface AskLegalInput {
+  question: string;
+  mode?: AskLegalInputMode;
+  filters?: LegalRetrievalFilters;
+}
+
+export interface VerifiedCitation {
+  citationNumber: number;
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  actName?: string;
+  section: string;
+  subsection?: string;
+  sourceUrl: string;
+  chunkExcerpt: string;
+  pageNumber?: number;
+  relevanceScore: number;
+  verified: boolean;
+}
+
+export type RetrievalMetadataStrategy = typeof RetrievalMetadataStrategy[keyof typeof RetrievalMetadataStrategy];
+
+
+export const RetrievalMetadataStrategy = {
+  hybrid_rrf: 'hybrid_rrf',
+  vector_only: 'vector_only',
+  keyword_only: 'keyword_only',
+} as const;
+
+export interface RetrievalMetadata {
+  strategy: RetrievalMetadataStrategy;
+  totalCandidates: number;
+  returnedCount: number;
+  rerankerProvider: string;
+  topK: number;
+  vectorWeight: number;
+  keywordWeight: number;
+  minSimilarity: number;
+  latencyMs: number;
+}
+
+export interface RelevantLawItem {
+  title: string;
+  actName?: string;
+  section: string;
+  subsection?: string;
+  documentType: string;
+  jurisdiction: string;
+  sourceUrl: string;
+  relevanceScore: number;
+}
+
+export interface LegalSafetyAssessment {
+  risks: string[];
+  requiresLegalCounsel: boolean;
+  clarityQuestions: string[];
+  disclaimer: string;
+}
+
+export type AskLegalResponseMode = typeof AskLegalResponseMode[keyof typeof AskLegalResponseMode];
+
+
+export const AskLegalResponseMode = {
+  citizen: 'citizen',
+  lawyer: 'lawyer',
+} as const;
+
+export interface AskLegalResponse {
+  requestId: string;
+  question: string;
+  mode: AskLegalResponseMode;
+  answer: string;
+  summary?: string;
+  citations: VerifiedCitation[];
+  sources: VerifiedCitation[];
+  confidence: number;
+  retrievalMetadata: RetrievalMetadata;
+  relevantLaw: RelevantLawItem[];
+  safety: LegalSafetyAssessment;
+  disclaimer: string;
+  clarifyingQuestions: string[];
+  hasSufficientEvidence: boolean;
+}
+
+export interface IngestDocumentMetadata {
+  title: string;
+  documentType: string;
+  sourceUrl?: string;
+  sourceName?: string;
+  jurisdiction?: string;
+  court?: string;
+  legislation?: string;
+  actName?: string;
+  version?: string;
+  language?: string;
+}
+
+export type IngestLegalDocumentInputFormat = typeof IngestLegalDocumentInputFormat[keyof typeof IngestLegalDocumentInputFormat];
+
+
+export const IngestLegalDocumentInputFormat = {
+  pdf: 'pdf',
+  html: 'html',
+  txt: 'txt',
+} as const;
+
+export interface IngestLegalDocumentInput {
+  url?: string;
+  text?: string;
+  format?: IngestLegalDocumentInputFormat;
+  metadata: IngestDocumentMetadata;
+}
+
+export type IngestionJobResultStatus = typeof IngestionJobResultStatus[keyof typeof IngestionJobResultStatus];
+
+
+export const IngestionJobResultStatus = {
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+  SKIPPED: 'SKIPPED',
+} as const;
+
+export interface IngestionJobResult {
+  jobId: string;
+  documentId: string;
+  status: IngestionJobResultStatus;
+  totalChunks: number;
+  errorReason?: string;
+}
+
 export type ListDocumentsParams = {
 type?: string;
 status?: string;
@@ -270,7 +503,6 @@ status?: string;
 
 export type UploadContractBody = {
   file: Blob;
-  userId: string;
   title?: string;
 };
 

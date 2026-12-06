@@ -16,6 +16,10 @@ tags:
     description: Subscription management
   - name: users
     description: User profile operations
+  - name: contracts
+    description: Contract upload, analysis, and RAG operations
+  - name: legal
+    description: Legal RAG Q&A and source ingestion operations
 
 paths:
   /healthz:
@@ -23,6 +27,19 @@ paths:
       operationId: healthCheck
       tags: [health]
       summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: Health check alias
       responses:
         "200":
           description: Healthy
@@ -288,6 +305,94 @@ paths:
                 items:
                   $ref: "#/components/schemas/DocumentType"
 
+  /documents/ai-draft:
+    post:
+      operationId: createAiDraft
+      tags: [documents]
+      summary: Generate an AI legal draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiDraftInput"
+      responses:
+        "201":
+          description: Generated AI draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiDraftResult"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+
+  /ai-drafts:
+    get:
+      operationId: listAiDrafts
+      tags: [documents]
+      summary: List AI drafts for the current user
+      responses:
+        "200":
+          description: List of AI drafts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AiDraft"
+        "401":
+          description: Unauthorized
+
+  /contracts/presign-upload:
+    post:
+      operationId: presignContractUpload
+      tags: [contracts]
+      summary: Request a presigned S3/R2 URL for direct contract upload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresignContractUploadInput"
+      responses:
+        "200":
+          description: Presigned upload metadata or DB-backed fallback
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresignContractUploadResult"
+        "400":
+          description: Bad request
+        "401":
+          description: Unauthorized
+
+  /contracts/confirm-upload:
+    post:
+      operationId: confirmContractUpload
+      tags: [contracts]
+      summary: Confirm a direct presigned contract upload and start processing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmContractUploadInput"
+      responses:
+        "201":
+          description: Contract queued for processing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmContractUploadResponse"
+        "400":
+          description: Bad request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden storage key
+
   /contracts/upload:
     post:
       operationId: uploadContract
@@ -299,17 +404,15 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [file, userId]
+              required: [file]
               properties:
                 file:
                   type: string
                   format: binary
-                userId:
-                  type: string
                 title:
                   type: string
       responses:
-        "200":
+        "201":
           description: Upload response
           content:
             application/json:
@@ -317,6 +420,25 @@ paths:
                 $ref: "#/components/schemas/ContractUploadResponse"
         "400":
           description: Bad request
+        "401":
+          description: Unauthorized
+
+  /contracts:
+    get:
+      operationId: listMyContracts
+      tags: [contracts]
+      summary: List all uploaded contracts for the authenticated user
+      responses:
+        "200":
+          description: List of contracts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Contract"
+        "401":
+          description: Unauthorized
 
   /contracts/user/{userId}:
     get:
@@ -338,6 +460,10 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Contract"
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
 
   /contracts/{id}:
     get:
@@ -359,6 +485,42 @@ paths:
                 $ref: "#/components/schemas/Contract"
         "404":
           description: Not found
+    delete:
+      operationId: deleteContract
+      tags: [contracts]
+      summary: Delete a contract and its indexed chunks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+
+  /contracts/{id}/download-url:
+    get:
+      operationId: getContractDownloadUrl
+      tags: [contracts]
+      summary: Get a presigned download URL for a stored contract binary
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Presigned download URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractDownloadUrlResponse"
+        "404":
+          description: Not found or object storage disabled
 
   /contracts/{id}/query:
     post:
@@ -464,6 +626,91 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NegotiationResponse"
+
+  /ask:
+    post:
+      operationId: askLegalQuestion
+      tags: [legal]
+      summary: Ask a grounded Indian legal question with hybrid RAG and verified citations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AskLegalInput"
+      responses:
+        "200":
+          description: Grounded legal answer with verified citations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AskLegalResponse"
+        "400":
+          description: Invalid request payload
+        "401":
+          description: Unauthorized
+        "429":
+          description: Hourly AI query limit reached or provider quota exceeded
+
+  /ask/stream:
+    post:
+      operationId: streamLegalQuestion
+      tags: [legal]
+      summary: Stream a grounded Indian legal answer via Server-Sent Events (SSE)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AskLegalInput"
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting stage, delta, final, and error events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Invalid request payload
+        "401":
+          description: Unauthorized
+        "429":
+          description: Hourly AI query limit reached
+
+  /ingest:
+    post:
+      operationId: ingestLegalDocument
+      tags: [legal]
+      summary: Ingest a legal document (URL or raw text) into the pgvector legal corpus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IngestLegalDocumentInput"
+      responses:
+        "200":
+          description: Document skipped due to SHA-256 deduplication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionJobResult"
+        "201":
+          description: Document ingested and indexed successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionJobResult"
+        "400":
+          description: Invalid ingestion request
+        "401":
+          description: Unauthorized
+        "422":
+          description: Document validation or processing failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionJobResult"
 
 components:
   schemas:
@@ -685,6 +932,8 @@ components:
           type: string
         fileSize:
           type: integer
+        storageKey:
+          type: ["string", "null"]
         content:
           type: ["string", "null"]
         status:
@@ -704,6 +953,80 @@ components:
         status:
           type: string
           enum: [processing, ready, error]
+        pageCount:
+          type: integer
+
+    PresignContractUploadInput:
+      type: object
+      required: [fileName, mimeType, fileSize]
+      properties:
+        fileName:
+          type: string
+        mimeType:
+          type: string
+        fileSize:
+          type: integer
+
+    PresignContractUploadResult:
+      type: object
+      required: [storageEnabled]
+      properties:
+        storageEnabled:
+          type: boolean
+        fallbackEndpoint:
+          type: string
+        uploadUrl:
+          type: string
+        storageKey:
+          type: string
+        bucket:
+          type: string
+        expiresInSeconds:
+          type: integer
+        requiredHeaders:
+          type: object
+          additionalProperties:
+            type: string
+
+    ConfirmContractUploadInput:
+      type: object
+      required: [storageKey, fileName, mimeType, fileSize]
+      properties:
+        storageKey:
+          type: string
+        fileName:
+          type: string
+        mimeType:
+          type: string
+        fileSize:
+          type: integer
+        title:
+          type: string
+
+    ConfirmContractUploadResponse:
+      type: object
+      required: [contractId, status, storageKey, pageCount]
+      properties:
+        contractId:
+          type: integer
+        status:
+          type: string
+          enum: [processing, ready, error]
+        storageKey:
+          type: string
+        pageCount:
+          type: integer
+
+    ContractDownloadUrlResponse:
+      type: object
+      required: [downloadUrl, storageKey, expiresInSeconds]
+      properties:
+        downloadUrl:
+          type: string
+        storageKey:
+          type: string
+        expiresInSeconds:
+          type: integer
 
     RAGQueryInput:
       type: object
@@ -712,12 +1035,33 @@ components:
         question:
           type: string
 
+    ContractQuerySource:
+      type: object
+      required: [citationNumber, contractTitle, pageNumber, chunkIndex, excerpt]
+      properties:
+        citationNumber:
+          type: integer
+        contractTitle:
+          type: string
+        pageNumber:
+          type: integer
+        chunkIndex:
+          type: integer
+        excerpt:
+          type: string
+        relevanceScore:
+          type: number
+
     RAGQueryResponse:
       type: object
       required: [answer]
       properties:
         answer:
           type: string
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractQuerySource"
 
     ContractAnalysisResponse:
       type: object
@@ -757,5 +1101,264 @@ components:
                 type: string
               reasoning:
                 type: string
+
+    AiDraftInput:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+        documentId:
+          type: ["integer", "string"]
+        context:
+          type: string
+
+    AiDraftResult:
+      type: object
+      required: [id, content, tokensUsed]
+      properties:
+        id:
+          type: integer
+        content:
+          type: string
+        tokensUsed:
+          type: integer
+
+    AiDraft:
+      type: object
+      required: [id, userId, prompt, generatedContent, model, createdAt]
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+        documentId:
+          type: ["integer", "null"]
+        prompt:
+          type: string
+        generatedContent:
+          type: string
+        model:
+          type: string
+        tokensUsed:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+
+    LegalRetrievalFilters:
+      type: object
+      properties:
+        jurisdiction:
+          type: string
+        documentType:
+          type: string
+        court:
+          type: string
+        actName:
+          type: string
+        sectionNumber:
+          type: string
+
+    AskLegalInput:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+        mode:
+          type: string
+          enum: [citizen, lawyer]
+          default: citizen
+        filters:
+          $ref: "#/components/schemas/LegalRetrievalFilters"
+
+    VerifiedCitation:
+      type: object
+      required: [citationNumber, chunkId, documentId, documentTitle, section, sourceUrl, chunkExcerpt, relevanceScore, verified]
+      properties:
+        citationNumber:
+          type: integer
+        chunkId:
+          type: string
+        documentId:
+          type: string
+        documentTitle:
+          type: string
+        actName:
+          type: string
+        section:
+          type: string
+        subsection:
+          type: string
+        sourceUrl:
+          type: string
+        chunkExcerpt:
+          type: string
+        pageNumber:
+          type: integer
+        relevanceScore:
+          type: number
+        verified:
+          type: boolean
+
+    RetrievalMetadata:
+      type: object
+      required: [strategy, totalCandidates, returnedCount, rerankerProvider, topK, vectorWeight, keywordWeight, minSimilarity, latencyMs]
+      properties:
+        strategy:
+          type: string
+          enum: [hybrid_rrf, vector_only, keyword_only]
+        totalCandidates:
+          type: integer
+        returnedCount:
+          type: integer
+        rerankerProvider:
+          type: string
+        topK:
+          type: integer
+        vectorWeight:
+          type: number
+        keywordWeight:
+          type: number
+        minSimilarity:
+          type: number
+        latencyMs:
+          type: integer
+
+    RelevantLawItem:
+      type: object
+      required: [title, section, documentType, jurisdiction, sourceUrl, relevanceScore]
+      properties:
+        title:
+          type: string
+        actName:
+          type: string
+        section:
+          type: string
+        subsection:
+          type: string
+        documentType:
+          type: string
+        jurisdiction:
+          type: string
+        sourceUrl:
+          type: string
+        relevanceScore:
+          type: number
+
+    LegalSafetyAssessment:
+      type: object
+      required: [risks, requiresLegalCounsel, clarityQuestions, disclaimer]
+      properties:
+        risks:
+          type: array
+          items:
+            type: string
+        requiresLegalCounsel:
+          type: boolean
+        clarityQuestions:
+          type: array
+          items:
+            type: string
+        disclaimer:
+          type: string
+
+    AskLegalResponse:
+      type: object
+      required: [requestId, question, mode, answer, citations, sources, confidence, retrievalMetadata, relevantLaw, safety, disclaimer, clarifyingQuestions, hasSufficientEvidence]
+      properties:
+        requestId:
+          type: string
+        question:
+          type: string
+        mode:
+          type: string
+          enum: [citizen, lawyer]
+        answer:
+          type: string
+        summary:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerifiedCitation"
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerifiedCitation"
+        confidence:
+          type: number
+        retrievalMetadata:
+          $ref: "#/components/schemas/RetrievalMetadata"
+        relevantLaw:
+          type: array
+          items:
+            $ref: "#/components/schemas/RelevantLawItem"
+        safety:
+          $ref: "#/components/schemas/LegalSafetyAssessment"
+        disclaimer:
+          type: string
+        clarifyingQuestions:
+          type: array
+          items:
+            type: string
+        hasSufficientEvidence:
+          type: boolean
+
+    IngestDocumentMetadata:
+      type: object
+      required: [title, documentType]
+      properties:
+        title:
+          type: string
+        documentType:
+          type: string
+        sourceUrl:
+          type: string
+        sourceName:
+          type: string
+        jurisdiction:
+          type: string
+        court:
+          type: string
+        legislation:
+          type: string
+        actName:
+          type: string
+        version:
+          type: string
+        language:
+          type: string
+
+    IngestLegalDocumentInput:
+      type: object
+      required: [metadata]
+      properties:
+        url:
+          type: string
+        text:
+          type: string
+        format:
+          type: string
+          enum: [pdf, html, txt]
+          default: txt
+        metadata:
+          $ref: "#/components/schemas/IngestDocumentMetadata"
+
+    IngestionJobResult:
+      type: object
+      required: [jobId, documentId, status, totalChunks]
+      properties:
+        jobId:
+          type: string
+        documentId:
+          type: string
+        status:
+          type: string
+          enum: [COMPLETED, FAILED, SKIPPED]
+        totalChunks:
+          type: integer
+        errorReason:
+          type: string
 
 

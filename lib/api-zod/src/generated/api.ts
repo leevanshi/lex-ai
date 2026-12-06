@@ -17,6 +17,14 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
+ * @summary Health check alias
+ */
+export const GetHealthResponse = zod.object({
+  "status": zod.string()
+})
+
+
+/**
  * @summary Get current user profile
  */
 export const GetMeResponse = zod.object({
@@ -244,18 +252,89 @@ export const GetDocumentTypesResponse = zod.array(GetDocumentTypesResponseItem)
 
 
 /**
+ * @summary Generate an AI legal draft
+ */
+export const CreateAiDraftBody = zod.object({
+  "prompt": zod.string(),
+  "documentId": zod.union([zod.number(),zod.string()]).optional(),
+  "context": zod.string().optional()
+})
+
+
+/**
+ * @summary List AI drafts for the current user
+ */
+export const ListAiDraftsResponseItem = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "documentId": zod.number().nullish(),
+  "prompt": zod.string(),
+  "generatedContent": zod.string(),
+  "model": zod.string(),
+  "tokensUsed": zod.number().nullish(),
+  "createdAt": zod.string()
+})
+export const ListAiDraftsResponse = zod.array(ListAiDraftsResponseItem)
+
+
+/**
+ * @summary Request a presigned S3/R2 URL for direct contract upload
+ */
+export const PresignContractUploadBody = zod.object({
+  "fileName": zod.string(),
+  "mimeType": zod.string(),
+  "fileSize": zod.number()
+})
+
+export const PresignContractUploadResponse = zod.object({
+  "storageEnabled": zod.boolean(),
+  "fallbackEndpoint": zod.string().optional(),
+  "uploadUrl": zod.string().optional(),
+  "storageKey": zod.string().optional(),
+  "bucket": zod.string().optional(),
+  "expiresInSeconds": zod.number().optional(),
+  "requiredHeaders": zod.record(zod.string(), zod.string()).optional()
+})
+
+
+/**
+ * @summary Confirm a direct presigned contract upload and start processing
+ */
+export const ConfirmContractUploadBody = zod.object({
+  "storageKey": zod.string(),
+  "fileName": zod.string(),
+  "mimeType": zod.string(),
+  "fileSize": zod.number(),
+  "title": zod.string().optional()
+})
+
+
+/**
  * @summary Upload a contract for analysis
  */
 export const UploadContractBody = zod.object({
   "file": zod.instanceof(File),
-  "userId": zod.string(),
   "title": zod.string().optional()
 })
 
-export const UploadContractResponse = zod.object({
-  "contractId": zod.number(),
-  "status": zod.enum(['processing', 'ready', 'error'])
+
+/**
+ * @summary List all uploaded contracts for the authenticated user
+ */
+export const ListMyContractsResponseItem = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "title": zod.string(),
+  "fileName": zod.string(),
+  "fileType": zod.string(),
+  "fileSize": zod.number(),
+  "storageKey": zod.string().nullish(),
+  "content": zod.string().nullish(),
+  "status": zod.enum(['processing', 'ready', 'error']),
+  "uploadedAt": zod.string(),
+  "processedAt": zod.string().nullish()
 })
+export const ListMyContractsResponse = zod.array(ListMyContractsResponseItem)
 
 
 /**
@@ -272,6 +351,7 @@ export const ListContractsResponseItem = zod.object({
   "fileName": zod.string(),
   "fileType": zod.string(),
   "fileSize": zod.number(),
+  "storageKey": zod.string().nullish(),
   "content": zod.string().nullish(),
   "status": zod.enum(['processing', 'ready', 'error']),
   "uploadedAt": zod.string(),
@@ -294,10 +374,33 @@ export const GetContractResponse = zod.object({
   "fileName": zod.string(),
   "fileType": zod.string(),
   "fileSize": zod.number(),
+  "storageKey": zod.string().nullish(),
   "content": zod.string().nullish(),
   "status": zod.enum(['processing', 'ready', 'error']),
   "uploadedAt": zod.string(),
   "processedAt": zod.string().nullish()
+})
+
+
+/**
+ * @summary Delete a contract and its indexed chunks
+ */
+export const DeleteContractParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+/**
+ * @summary Get a presigned download URL for a stored contract binary
+ */
+export const GetContractDownloadUrlParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetContractDownloadUrlResponse = zod.object({
+  "downloadUrl": zod.string(),
+  "storageKey": zod.string(),
+  "expiresInSeconds": zod.number()
 })
 
 
@@ -313,7 +416,15 @@ export const QueryContractBody = zod.object({
 })
 
 export const QueryContractResponse = zod.object({
-  "answer": zod.string()
+  "answer": zod.string(),
+  "sources": zod.array(zod.object({
+  "citationNumber": zod.number(),
+  "contractTitle": zod.string(),
+  "pageNumber": zod.number(),
+  "chunkIndex": zod.number(),
+  "excerpt": zod.string(),
+  "relevanceScore": zod.number().optional()
+})).optional()
 })
 
 
@@ -361,6 +472,141 @@ export const NegotiateClauseResponse = zod.object({
   "suggestedText": zod.string(),
   "reasoning": zod.string()
 }))
+})
+
+
+/**
+ * @summary Ask a grounded Indian legal question with hybrid RAG and verified citations
+ */
+export const askLegalQuestionBodyModeDefault = `citizen`;
+
+export const AskLegalQuestionBody = zod.object({
+  "question": zod.string(),
+  "mode": zod.enum(['citizen', 'lawyer']).default(askLegalQuestionBodyModeDefault),
+  "filters": zod.object({
+  "jurisdiction": zod.string().optional(),
+  "documentType": zod.string().optional(),
+  "court": zod.string().optional(),
+  "actName": zod.string().optional(),
+  "sectionNumber": zod.string().optional()
+}).optional()
+})
+
+export const AskLegalQuestionResponse = zod.object({
+  "requestId": zod.string(),
+  "question": zod.string(),
+  "mode": zod.enum(['citizen', 'lawyer']),
+  "answer": zod.string(),
+  "summary": zod.string().optional(),
+  "citations": zod.array(zod.object({
+  "citationNumber": zod.number(),
+  "chunkId": zod.string(),
+  "documentId": zod.string(),
+  "documentTitle": zod.string(),
+  "actName": zod.string().optional(),
+  "section": zod.string(),
+  "subsection": zod.string().optional(),
+  "sourceUrl": zod.string(),
+  "chunkExcerpt": zod.string(),
+  "pageNumber": zod.number().optional(),
+  "relevanceScore": zod.number(),
+  "verified": zod.boolean()
+})),
+  "sources": zod.array(zod.object({
+  "citationNumber": zod.number(),
+  "chunkId": zod.string(),
+  "documentId": zod.string(),
+  "documentTitle": zod.string(),
+  "actName": zod.string().optional(),
+  "section": zod.string(),
+  "subsection": zod.string().optional(),
+  "sourceUrl": zod.string(),
+  "chunkExcerpt": zod.string(),
+  "pageNumber": zod.number().optional(),
+  "relevanceScore": zod.number(),
+  "verified": zod.boolean()
+})),
+  "confidence": zod.number(),
+  "retrievalMetadata": zod.object({
+  "strategy": zod.enum(['hybrid_rrf', 'vector_only', 'keyword_only']),
+  "totalCandidates": zod.number(),
+  "returnedCount": zod.number(),
+  "rerankerProvider": zod.string(),
+  "topK": zod.number(),
+  "vectorWeight": zod.number(),
+  "keywordWeight": zod.number(),
+  "minSimilarity": zod.number(),
+  "latencyMs": zod.number()
+}),
+  "relevantLaw": zod.array(zod.object({
+  "title": zod.string(),
+  "actName": zod.string().optional(),
+  "section": zod.string(),
+  "subsection": zod.string().optional(),
+  "documentType": zod.string(),
+  "jurisdiction": zod.string(),
+  "sourceUrl": zod.string(),
+  "relevanceScore": zod.number()
+})),
+  "safety": zod.object({
+  "risks": zod.array(zod.string()),
+  "requiresLegalCounsel": zod.boolean(),
+  "clarityQuestions": zod.array(zod.string()),
+  "disclaimer": zod.string()
+}),
+  "disclaimer": zod.string(),
+  "clarifyingQuestions": zod.array(zod.string()),
+  "hasSufficientEvidence": zod.boolean()
+})
+
+
+/**
+ * @summary Stream a grounded Indian legal answer via Server-Sent Events (SSE)
+ */
+export const streamLegalQuestionBodyModeDefault = `citizen`;
+
+export const StreamLegalQuestionBody = zod.object({
+  "question": zod.string(),
+  "mode": zod.enum(['citizen', 'lawyer']).default(streamLegalQuestionBodyModeDefault),
+  "filters": zod.object({
+  "jurisdiction": zod.string().optional(),
+  "documentType": zod.string().optional(),
+  "court": zod.string().optional(),
+  "actName": zod.string().optional(),
+  "sectionNumber": zod.string().optional()
+}).optional()
+})
+
+
+/**
+ * @summary Ingest a legal document (URL or raw text) into the pgvector legal corpus
+ */
+export const ingestLegalDocumentBodyFormatDefault = `txt`;
+
+export const IngestLegalDocumentBody = zod.object({
+  "url": zod.string().optional(),
+  "text": zod.string().optional(),
+  "format": zod.enum(['pdf', 'html', 'txt']).default(ingestLegalDocumentBodyFormatDefault),
+  "metadata": zod.object({
+  "title": zod.string(),
+  "documentType": zod.string(),
+  "sourceUrl": zod.string().optional(),
+  "sourceName": zod.string().optional(),
+  "jurisdiction": zod.string().optional(),
+  "court": zod.string().optional(),
+  "legislation": zod.string().optional(),
+  "actName": zod.string().optional(),
+  "version": zod.string().optional(),
+  "language": zod.string().optional()
+})
+})
+
+export const IngestLegalDocumentResponse = zod.object({
+  "jobId": zod.string(),
+  "documentId": zod.string(),
+  "status": zod.enum(['COMPLETED', 'FAILED', 'SKIPPED']),
+  "totalChunks": zod.number(),
+  "errorReason": zod.string().optional()
 })
 
 

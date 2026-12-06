@@ -5,7 +5,9 @@
  * LexAI — Legal Document Generator API
  * OpenAPI spec version: 0.1.0
  */
+import type { ContractQuerySource } from './contractQuerySource';
 
 export interface RAGQueryResponse {
   answer: string;
+  sources?: ContractQuerySource[];
 }

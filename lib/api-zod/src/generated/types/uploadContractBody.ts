@@ -8,6 +8,5 @@
 
 export type UploadContractBody = {
   file: Blob;
-  userId: string;
   title?: string;
 };

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation, Link } from "wouter";
-import { customFetch, useUploadContract } from "@workspace/api-client-react";
+import { useUploadContract } from "@workspace/api-client-react";
 import { useUser } from "@clerk/react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
@@ -67,14 +67,8 @@ export default function ContractUpload() {
     }, 1200);
 
     try {
-      // Create FormData (backend derives authenticated user from Clerk session)
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('title', file.name);
-
-      const data = await customFetch<{ contractId: number; status: string }>('/api/contracts/upload', {
-        method: 'POST',
-        body: formData,
+      const data = await uploadContract.mutateAsync({
+        data: { file, title: file.name },
       });
       
       clearInterval(stepInterval);

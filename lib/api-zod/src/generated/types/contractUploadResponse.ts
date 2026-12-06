@@ -10,4 +10,5 @@ import type { ContractUploadResponseStatus } from './contractUploadResponseStatu
 export interface ContractUploadResponse {
   contractId: number;
   status: ContractUploadResponseStatus;
+  pageCount?: number;
 }

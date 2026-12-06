@@ -15,6 +15,8 @@ export interface Contract {
   fileType: string;
   fileSize: number;
   /** @nullable */
+  storageKey?: string | null;
+  /** @nullable */
   content?: string | null;
   status: ContractStatus;
   uploadedAt: string;

@@ -14,6 +14,9 @@ import {
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { cloudwatchService } from "./lib/aws/cloudwatchService";
+import { userAiQuotaGuard } from "./lib/security";
+
+userAiQuotaGuard.configure(config.MAX_AI_REQUESTS_PER_USER);
 
 const app: Express = express();
 

@@ -52,6 +52,7 @@ export class IngestionPipeline {
       status: "completed" | "failed" | "skipped";
       documentId?: string;
       totalChunks?: number;
+      retryCount?: number;
       errorReason?: string;
     }
   ): Promise<void> {
@@ -62,6 +63,7 @@ export class IngestionPipeline {
           status: fields.status,
           documentId: fields.documentId || null,
           totalChunks: fields.totalChunks ?? 0,
+          retryCount: fields.retryCount ?? 0,
           durationMs: Date.now() - startedAtMs,
           errorReason: fields.errorReason || null,
           completedAt: new Date(),
@@ -69,6 +71,27 @@ export class IngestionPipeline {
         .where(eq(ingestionJobsTable.id, jobId));
     } catch {
       // Resilient fallback if DB is unreachable
+    }
+  }
+
+  private async runWithRetry<T>(
+    operation: () => Promise<T>,
+    maxRetries = 2,
+    onRetry?: (attempt: number, error: unknown) => void
+  ): Promise<{ result: T; retries: number }> {
+    let retries = 0;
+    while (true) {
+      try {
+        const result = await operation();
+        return { result, retries };
+      } catch (err) {
+        if (retries >= maxRetries) {
+          throw err;
+        }
+        retries += 1;
+        onRetry?.(retries, err);
+        await new Promise((resolve) => setTimeout(resolve, Math.min(2000, 300 * Math.pow(2, retries - 1))));
+      }
     }
   }
 
@@ -119,16 +142,24 @@ export class IngestionPipeline {
   ): Promise<IngestionJobResult> {
     const jobId = `job_${randomUUID()}`;
     const startedAtMs = Date.now();
+    let retryCount = 0;
     logger.info({ jobId, title: metadata.title, format: source.format }, "Starting legal ingestion job");
     await this.recordJobStart(jobId, metadata);
 
     try {
-      // Step 1: Download if only URL is supplied
+      // Step 1: Download if only URL is supplied (with transient retries)
       let activeSource = source;
       if (source.url && !source.text && !source.buffer) {
         logger.info({ jobId, url: source.url }, "Fetching document content from URL");
-        const downloadResult = await documentDownloader.download(source.url);
-        activeSource = downloadResult.source;
+        const downloaded = await this.runWithRetry(
+          () => documentDownloader.download(source.url!),
+          2,
+          (attempt, err: any) => {
+            retryCount += 1;
+            logger.warn({ jobId, attempt, err: err?.message }, "Retrying legal source download");
+          }
+        );
+        activeSource = downloaded.result.source;
       }
 
       // Step 2: Parse source format into clean text
@@ -143,6 +174,7 @@ export class IngestionPipeline {
         logger.warn({ jobId, errors: validation.errors }, errorMsg);
         await this.recordJobFinish(jobId, startedAtMs, {
           status: "failed",
+          retryCount,
           errorReason: errorMsg,
         });
         return {
@@ -167,6 +199,7 @@ export class IngestionPipeline {
         await this.recordJobFinish(jobId, startedAtMs, {
           status: "skipped",
           documentId: existingDocId,
+          retryCount,
           errorReason: skipReason,
         });
         return {
@@ -222,9 +255,18 @@ export class IngestionPipeline {
 
       // Step 7: Embed chunks in batches with concurrency & hash+model skip
       logger.info({ jobId, chunkCount: chunks.length }, "Generating vector embeddings for chunks");
-      const embeddedChunks = await this.embedder.embedChunks(chunks, (done, total) => {
-        logger.debug({ jobId, done, total }, "Embedding generation progress");
-      });
+      const embeddedRun = await this.runWithRetry(
+        () =>
+          this.embedder.embedChunks(chunks, (done, total) => {
+            logger.debug({ jobId, done, total }, "Embedding generation progress");
+          }),
+        1,
+        (attempt, err: any) => {
+          retryCount += 1;
+          logger.warn({ jobId, attempt, err: err?.message }, "Retrying chunk embedding batch");
+        }
+      );
+      const embeddedChunks = embeddedRun.result;
 
       // Step 8: Index Chunks into pgvector table
       const chunkRecords = embeddedChunks.map((c) => {
@@ -281,10 +323,11 @@ export class IngestionPipeline {
         status: "completed",
         documentId,
         totalChunks: embeddedChunks.length,
+        retryCount,
       });
 
       logger.info(
-        { jobId, documentId, chunksCount: chunkRecords.length },
+        { jobId, documentId, chunksCount: chunkRecords.length, retryCount },
         "Document ingestion completed successfully"
       );
 
@@ -298,6 +341,7 @@ export class IngestionPipeline {
       logger.error({ jobId, err: error }, "Ingestion pipeline failure");
       await this.recordJobFinish(jobId, startedAtMs, {
         status: "failed",
+        retryCount,
         errorReason: error.message || "Unknown error during ingestion.",
       });
       return {

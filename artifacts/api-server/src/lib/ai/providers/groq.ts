@@ -68,23 +68,27 @@ export class GroqProvider implements AIProvider {
       throw new AIError(AIErrorType.UNAUTHORIZED, "GROQ_API_KEY is not configured", false, undefined, reqId);
     }
 
-    const stream = await this.client.chat.completions.create(
-      {
-        model: options.model || config.GROQ_MODEL,
-        messages: [
-          ...(options.systemPrompt ? [{ role: "system" as const, content: options.systemPrompt }] : []),
-          { role: "user" as const, content: options.userPrompt },
-        ],
-        max_tokens: options.maxTokens,
-        temperature: options.temperature,
-        stream: true,
-      },
-      { timeout: 30000 },
-    );
+    try {
+      const stream = await this.client.chat.completions.create(
+        {
+          model: options.model || config.GROQ_MODEL,
+          messages: [
+            ...(options.systemPrompt ? [{ role: "system" as const, content: options.systemPrompt }] : []),
+            { role: "user" as const, content: options.userPrompt },
+          ],
+          max_tokens: options.maxTokens,
+          temperature: options.temperature,
+          stream: true,
+        },
+        { timeout: 30000 },
+      );
 
-    for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta?.content || "";
-      if (delta) yield delta;
+      for await (const chunk of stream) {
+        const delta = chunk.choices[0]?.delta?.content || "";
+        if (delta) yield delta;
+      }
+    } catch (error: any) {
+      throw this.handleError(error, reqId);
     }
   }
 

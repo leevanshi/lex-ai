@@ -36,6 +36,7 @@ const envSchema = z.object({
   AWS_REGION: z.string().default("us-east-1"),
   AWS_ACCESS_KEY_ID: z.string().optional(),
   AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  AWS_EXECUTION_ENV: z.string().optional(),
   
   // Bedrock specific
   AWS_BEDROCK_MODEL_ID: z.string().default("anthropic.claude-3-sonnet-20240229-v1:0"),
@@ -63,6 +64,7 @@ const envSchema = z.object({
   // Rate Limiting
   RATE_LIMIT_REQUESTS: z.coerce.number().default(100),
   RATE_LIMIT_WINDOW: z.coerce.number().default(15 * 60 * 1000), // 15 mins
+  MAX_AI_REQUESTS_PER_USER: z.coerce.number().int().positive().default(30),
 
   LOG_LEVEL: z.string().default("info"),
 });

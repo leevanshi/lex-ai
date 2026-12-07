@@ -21,7 +21,7 @@ export class BedrockProvider implements AIProvider {
   }
 
   async healthCheck(): Promise<boolean> {
-    return Boolean(config.AWS_REGION && (config.AWS_ACCESS_KEY_ID || process.env.AWS_EXECUTION_ENV));
+    return Boolean(config.AWS_REGION && (config.AWS_ACCESS_KEY_ID || config.AWS_EXECUTION_ENV));
   }
 
   async generateAnswer(options: AIProviderOptions): Promise<AIProviderResponse> {

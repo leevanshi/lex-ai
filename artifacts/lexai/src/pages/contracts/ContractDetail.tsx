@@ -3,9 +3,11 @@ import { useParams, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { 
   getGetContractQueryOptions,
+  getContractDownloadUrl,
   useQueryContract,
   useAnalyzeContract,
-  useNegotiateClause
+  useNegotiateClause,
+  type ContractQuerySource,
 } from "@workspace/api-client-react";
 import { format } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
@@ -18,16 +20,16 @@ import {
   AlertCircle,
   Clock,
   CheckCircle2,
-  ChevronRight,
   ShieldAlert,
   ShieldCheck,
   Shield,
   Lightbulb,
   MessageCircle,
   ThumbsUp,
-  ThumbsDown,
-  Loader2
+  Loader2,
+  Download,
 } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -44,22 +46,47 @@ import { Badge } from "@/components/ui/badge";
 export default function ContractDetail() {
   const params = useParams();
   const id = Number(params.id);
+  const { toast } = useToast();
   
-  const { data: contract, isLoading } = useQuery(getGetContractQueryOptions(id));
+  const { data: contract, isLoading } = useQuery({
+    ...getGetContractQueryOptions(id),
+    refetchInterval: (query) =>
+      query.state.data?.status === "processing" ? 2000 : false,
+  });
   const queryContract = useQueryContract();
   const analyzeContract = useAnalyzeContract();
   const negotiateClause = useNegotiateClause();
   
-  const [messages, setMessages] = useState<{role: 'user' | 'ai', content: string}[]>([
+  const [messages, setMessages] = useState<
+    { role: "user" | "ai"; content: string; sources?: ContractQuerySource[] }[]
+  >([
     { role: 'ai', content: "Hello! I have analyzed this contract. You can ask me any questions about its clauses, obligations, or risks." }
   ]);
   const [question, setQuestion] = useState("");
   const [analysis, setAnalysis] = useState<any>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
   
   const [negotiatingClauseIdx, setNegotiatingClauseIdx] = useState<number | null>(null);
   const [negotiationResult, setNegotiationResult] = useState<any>(null);
-  const [negotiationPosition, setNegotiationPosition] = useState<'favorable' | 'unfavorable'>('unfavorable');
+  const [, setNegotiationPosition] = useState<'favorable' | 'unfavorable'>('unfavorable');
+
+  const handleDownloadOriginal = async () => {
+    if (!id || isDownloading) return;
+    setIsDownloading(true);
+    try {
+      const res = await getContractDownloadUrl(id);
+      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
+    } catch {
+      toast({
+        title: "Download unavailable",
+        description: "Original binary is not stored in external object storage.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDownloading(false);
+    }
+  };
 
   const handleAsk = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +101,7 @@ export default function ContractDetail() {
         id,
         data: { question: userQ }
       });
-      setMessages(prev => [...prev, { role: 'ai', content: res.answer }]);
+      setMessages(prev => [...prev, { role: 'ai', content: res.answer, sources: res.sources || [] }]);
     } catch (err) {
       setMessages(prev => [...prev, { role: 'ai', content: "Sorry, I encountered an error analyzing the contract for that question." }]);
     }
@@ -131,9 +158,9 @@ export default function ContractDetail() {
   return (
     <div className="h-[calc(100vh-6rem)] max-w-[1600px] mx-auto flex flex-col animate-in fade-in duration-500">
       {/* Header */}
-      <div className="flex items-center justify-between mb-4 flex-shrink-0">
+      <div className="flex items-center justify-between mb-4 flex-shrink-0 gap-3 flex-wrap">
         <div className="flex items-center gap-4">
-          <Link to="/dashboard">
+          <Link to="/contracts">
             <Button variant="ghost" size="icon" className="text-slate-500 hover:text-slate-900">
               <ArrowLeft className="w-5 h-5" />
             </Button>
@@ -142,11 +169,15 @@ export default function ContractDetail() {
             <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-3 tracking-tight">
               {contract.title}
             </h1>
-            <div className="flex items-center gap-3 text-sm text-slate-500 mt-1">
+            <div className="flex items-center gap-3 text-sm text-slate-500 mt-1 flex-wrap">
               <span className="flex items-center gap-1"><FileText className="w-4 h-4" /> {contract.fileName}</span>
               <span className="flex items-center gap-1"><Clock className="w-4 h-4" /> Uploaded {format(new Date(contract.uploadedAt), 'MMM d, yyyy')}</span>
               <div className={`px-2 py-0.5 rounded-full text-xs font-medium flex items-center gap-1 ${
-                contract.status === 'ready' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                contract.status === 'ready'
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : contract.status === 'error'
+                    ? 'bg-red-50 text-red-700 border border-red-200'
+                    : 'bg-amber-50 text-amber-700 border border-amber-200'
               }`}>
                 {contract.status === 'ready' ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
                 {contract.status}
@@ -154,6 +185,18 @@ export default function ContractDetail() {
             </div>
           </div>
         </div>
+        {contract.storageKey && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleDownloadOriginal}
+            disabled={isDownloading}
+            className="gap-2"
+          >
+            {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            Download Original
+          </Button>
+        )}
       </div>
 
       {/* Workspace */}
@@ -205,12 +248,37 @@ export default function ContractDetail() {
                           }`}>
                             {msg.role === 'user' ? <span className="font-medium text-xs">U</span> : <Scale className="w-4 h-4" />}
                           </div>
-                          <div className={`p-3 rounded-2xl text-sm leading-relaxed shadow-sm ${
+                          <div className={`p-3 rounded-2xl text-sm leading-relaxed shadow-sm space-y-2 ${
                             msg.role === 'user' 
                               ? 'bg-slate-900 text-white rounded-tr-sm' 
                               : 'bg-white border border-slate-100 text-slate-800 rounded-tl-sm'
                           }`}>
-                            {msg.content}
+                            <div className="whitespace-pre-wrap">{msg.content}</div>
+                            {msg.role === 'ai' && msg.sources && msg.sources.length > 0 && (
+                              <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                  Grounded Contract Excerpts
+                                </p>
+                                {msg.sources.map((src) => (
+                                  <div
+                                    key={`${src.citationNumber}-${src.chunkIndex}`}
+                                    className="text-xs bg-slate-50 border border-slate-100 rounded-lg p-2 text-slate-600"
+                                  >
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <span className="font-semibold text-indigo-700">
+                                        [{src.citationNumber}] Page {src.pageNumber}
+                                      </span>
+                                      {typeof src.relevanceScore === "number" && (
+                                        <span className="text-[11px] text-slate-400">
+                                          {Math.round(src.relevanceScore * 100)}% match
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="line-clamp-2">{src.excerpt}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </motion.div>
                       ))}
@@ -248,9 +316,14 @@ export default function ContractDetail() {
                       <Send className="w-4 h-4" />
                     </Button>
                   </form>
-                  {contract.status !== 'ready' && (
+                  {contract.status === 'processing' && (
                     <p className="text-xs text-amber-600 mt-2 flex items-center justify-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> Contract is still processing. Search is disabled.
+                      <AlertCircle className="w-3 h-3" /> Contract is still indexing. Search will enable automatically once ready.
+                    </p>
+                  )}
+                  {contract.status === 'error' && (
+                    <p className="text-xs text-red-600 mt-2 flex items-center justify-center gap-1">
+                      <AlertCircle className="w-3 h-3" /> Contract indexing failed. Please re-upload the document.
                     </p>
                   )}
                 </div>

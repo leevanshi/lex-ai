@@ -3,6 +3,7 @@ import { useAuth } from "@clerk/react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Sparkles,
@@ -18,10 +19,13 @@ import {
   FileSearch,
   ChevronDown,
   ChevronUp,
+  SlidersHorizontal,
+  Square,
 } from "lucide-react";
 import {
   askLegalQuestion,
   type AskLegalResponse,
+  type LegalRetrievalFilters,
   type VerifiedCitation,
 } from "@workspace/api-client-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -75,7 +79,27 @@ export default function AskLexAI() {
   const [error, setError] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<number | null>(null);
   const [expandedExcerpts, setExpandedExcerpts] = useState<Record<number, boolean>>({});
+  const [showFilters, setShowFilters] = useState(false);
+  const [filters, setFilters] = useState<LegalRetrievalFilters>({});
   const citationRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const activeFiltersPayload = (): LegalRetrievalFilters | undefined => {
+    const cleaned: LegalRetrievalFilters = {};
+    if (filters.actName?.trim()) cleaned.actName = filters.actName.trim();
+    if (filters.sectionNumber?.trim()) cleaned.sectionNumber = filters.sectionNumber.trim();
+    if (filters.documentType?.trim()) cleaned.documentType = filters.documentType.trim();
+    if (filters.jurisdiction?.trim()) cleaned.jurisdiction = filters.jurisdiction.trim();
+    if (filters.court?.trim()) cleaned.court = filters.court.trim();
+    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+  };
+
+  const stopStreaming = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setLoading(false);
+    setStage(null);
+  };
 
   const scrollToCitation = (num: number) => {
     setActiveCitation(num);
@@ -123,6 +147,10 @@ export default function AskLexAI() {
     setStage("retrieving");
     setStageMessage("Searching legal statutes and precedents...");
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const cleanFilters = activeFiltersPayload();
+
     try {
       const token = await getToken();
       const headers: Record<string, string> = {
@@ -137,7 +165,8 @@ export default function AskLexAI() {
         method: "POST",
         headers,
         credentials: "include",
-        body: JSON.stringify({ question, mode }),
+        signal: controller.signal,
+        body: JSON.stringify({ question, mode, ...(cleanFilters ? { filters: cleanFilters } : {}) }),
       });
 
       if (!response.ok) {
@@ -147,7 +176,11 @@ export default function AskLexAI() {
 
       const contentType = response.headers.get("content-type") || "";
       if (!contentType.includes("text/event-stream") || !response.body) {
-        const fallbackPayload = await askLegalQuestion({ question, mode });
+        const fallbackPayload = await askLegalQuestion({
+          question,
+          mode,
+          ...(cleanFilters ? { filters: cleanFilters } : {}),
+        });
         setResult(fallbackPayload);
         return;
       }
@@ -201,12 +234,15 @@ export default function AskLexAI() {
         throw new Error("Stream ended before delivering a verified response.");
       }
     } catch (err: any) {
-      if (err?.data?.error) {
+      if (err?.name === "AbortError") {
+        setError("Analysis stopped by user.");
+      } else if (err?.data?.error) {
         setError(err.data.error);
       } else {
         setError(err instanceof Error ? err.message : "Something went wrong.");
       }
     } finally {
+      abortControllerRef.current = null;
       setLoading(false);
       setStage(null);
     }
@@ -257,19 +293,60 @@ export default function AskLexAI() {
           </CardHeader>
           <CardContent className="pt-6">
             <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="flex gap-3 flex-wrap">
-                {(["citizen", "lawyer"] as const).map((option) => (
-                  <Button
-                    key={option}
-                    type="button"
-                    variant={mode === option ? "default" : "outline"}
-                    className={mode === option ? "bg-indigo-600 hover:bg-indigo-700 shadow-md" : "hover:bg-slate-100"}
-                    onClick={() => setMode(option)}
-                  >
-                    {formatModeLabel(option)}
-                  </Button>
-                ))}
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex gap-3 flex-wrap">
+                  {(["citizen", "lawyer"] as const).map((option) => (
+                    <Button
+                      key={option}
+                      type="button"
+                      variant={mode === option ? "default" : "outline"}
+                      className={mode === option ? "bg-indigo-600 hover:bg-indigo-700 shadow-md" : "hover:bg-slate-100"}
+                      onClick={() => setMode(option)}
+                    >
+                      {formatModeLabel(option)}
+                    </Button>
+                  ))}
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowFilters((v) => !v)}
+                  className="text-slate-600 gap-1.5"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  {showFilters ? "Hide Filters" : "Filter Sources"}
+                </Button>
               </div>
+
+              {showFilters && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <Input
+                    placeholder="Act name (e.g. NI Act)"
+                    value={filters.actName || ""}
+                    onChange={(e) => setFilters((f) => ({ ...f, actName: e.target.value }))}
+                    className="bg-white"
+                  />
+                  <Input
+                    placeholder="Section (e.g. 138)"
+                    value={filters.sectionNumber || ""}
+                    onChange={(e) => setFilters((f) => ({ ...f, sectionNumber: e.target.value }))}
+                    className="bg-white"
+                  />
+                  <Input
+                    placeholder="Type (act, rule, judgment)"
+                    value={filters.documentType || ""}
+                    onChange={(e) => setFilters((f) => ({ ...f, documentType: e.target.value }))}
+                    className="bg-white"
+                  />
+                  <Input
+                    placeholder="Jurisdiction (e.g. India)"
+                    value={filters.jurisdiction || ""}
+                    onChange={(e) => setFilters((f) => ({ ...f, jurisdiction: e.target.value }))}
+                    className="bg-white"
+                  />
+                </div>
+              )}
 
               <div className="relative group">
                 <Textarea
@@ -280,7 +357,18 @@ export default function AskLexAI() {
                 />
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex justify-end gap-2">
+                {loading && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    onClick={stopStreaming}
+                    className="gap-2 border-red-200 text-red-700 hover:bg-red-50"
+                  >
+                    <Square className="w-4 h-4 fill-current" /> Stop
+                  </Button>
+                )}
                 <Button
                   type="submit"
                   disabled={loading || question.trim().length < 3}

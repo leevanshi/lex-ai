@@ -53,20 +53,25 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async *streamAnswer(options: AIProviderOptions): AsyncGenerator<string, void, unknown> {
-    const stream = await this.client.chat.completions.create({
-      model: options.model || "gpt-4o-mini",
-      messages: [
-        ...(options.systemPrompt ? [{ role: "system" as const, content: options.systemPrompt }] : []),
-        { role: "user" as const, content: options.userPrompt }
-      ],
-      max_tokens: options.maxTokens,
-      temperature: options.temperature,
-      stream: true,
-    }, { timeout: 30000 });
+    const reqId = randomUUID();
+    try {
+      const stream = await this.client.chat.completions.create({
+        model: options.model || "gpt-4o-mini",
+        messages: [
+          ...(options.systemPrompt ? [{ role: "system" as const, content: options.systemPrompt }] : []),
+          { role: "user" as const, content: options.userPrompt }
+        ],
+        max_tokens: options.maxTokens,
+        temperature: options.temperature,
+        stream: true,
+      }, { timeout: 30000 });
 
-    for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta?.content || "";
-      if (delta) yield delta;
+      for await (const chunk of stream) {
+        const delta = chunk.choices[0]?.delta?.content || "";
+        if (delta) yield delta;
+      }
+    } catch (error: any) {
+      throw this.handleError(error, reqId);
     }
   }
 

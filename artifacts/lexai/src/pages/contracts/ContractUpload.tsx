@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { useLocation, Link } from "wouter";
-import { useUploadContract } from "@workspace/api-client-react";
+import { Link } from "wouter";
+import {
+  useConfirmContractUpload,
+  usePresignContractUpload,
+  useUploadContract,
+} from "@workspace/api-client-react";
 import { useUser } from "@clerk/react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
@@ -19,10 +23,11 @@ const PROCESSING_STEPS = [
 ];
 
 export default function ContractUpload() {
-  const [, setLocation] = useLocation();
   const { user } = useUser();
   const { toast } = useToast();
   
+  const presignUpload = usePresignContractUpload();
+  const confirmUpload = useConfirmContractUpload();
   const uploadContract = useUploadContract();
   
   const [file, setFile] = useState<File | null>(null);
@@ -35,7 +40,7 @@ export default function ContractUpload() {
     e.preventDefault();
     setIsDragging(false);
     const droppedFile = e.dataTransfer.files[0];
-    validateAndSetFile(droppedFile);
+    if (droppedFile) validateAndSetFile(droppedFile);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -45,8 +50,10 @@ export default function ContractUpload() {
   };
 
   const validateAndSetFile = (f: File) => {
-    if (!f.type.includes('pdf') && !f.type.includes('word') && !f.type.includes('document')) {
-      toast({ title: "Unsupported file", description: "Please upload a PDF or Word document.", variant: "destructive" });
+    const ext = f.name.split(".").pop()?.toLowerCase() || "";
+    const allowedExt = ["pdf", "doc", "docx", "txt"];
+    if (!allowedExt.includes(ext)) {
+      toast({ title: "Unsupported file", description: "Please upload a PDF, DOC, DOCX, or TXT document.", variant: "destructive" });
       return;
     }
     if (f.size > 10 * 1024 * 1024) {
@@ -56,33 +63,76 @@ export default function ContractUpload() {
     setFile(f);
   };
 
+  const inferMimeType = (f: File): string => {
+    if (f.type) return f.type;
+    const ext = f.name.split(".").pop()?.toLowerCase();
+    if (ext === "pdf") return "application/pdf";
+    if (ext === "docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (ext === "doc") return "application/msword";
+    return "text/plain";
+  };
+
   const handleUpload = async () => {
     if (!file || !user?.id) return;
     
     setUploadState('processing');
+    setStepIdx(0);
     
-    // Simulate processing steps visually
     const stepInterval = setInterval(() => {
       setStepIdx(prev => Math.min(prev + 1, PROCESSING_STEPS.length - 1));
     }, 1200);
 
     try {
-      const data = await uploadContract.mutateAsync({
-        data: { file, title: file.name },
+      const mimeType = inferMimeType(file);
+      let contractId: number;
+
+      const presign = await presignUpload.mutateAsync({
+        data: {
+          fileName: file.name,
+          mimeType,
+          fileSize: file.size,
+        },
       });
+
+      if (presign.storageEnabled && presign.uploadUrl && presign.storageKey) {
+        const putResponse = await fetch(presign.uploadUrl, {
+          method: "PUT",
+          headers: presign.requiredHeaders || { "Content-Type": mimeType },
+          body: file,
+        });
+        if (!putResponse.ok) {
+          throw new Error(`Direct object storage upload failed (${putResponse.status})`);
+        }
+        const confirmed = await confirmUpload.mutateAsync({
+          data: {
+            storageKey: presign.storageKey,
+            fileName: file.name,
+            mimeType,
+            fileSize: file.size,
+            title: file.name,
+          },
+        });
+        contractId = confirmed.contractId;
+      } else {
+        const data = await uploadContract.mutateAsync({
+          data: { file, title: file.name },
+        });
+        contractId = data.contractId;
+      }
       
       clearInterval(stepInterval);
       setStepIdx(PROCESSING_STEPS.length - 1);
       
       setTimeout(() => {
         setUploadState('done');
-        setUploadedId(data.contractId);
-      }, 1000);
+        setUploadedId(contractId);
+      }, 600);
       
-    } catch (error) {
+    } catch (error: any) {
       clearInterval(stepInterval);
       setUploadState('idle');
-      toast({ title: "Upload failed", description: "Could not process your contract.", variant: "destructive" });
+      const message = error?.data?.error || (error instanceof Error ? error.message : "Could not process your contract.");
+      toast({ title: "Upload failed", description: message, variant: "destructive" });
     }
   };
 
@@ -104,7 +154,7 @@ export default function ContractUpload() {
             >
               <CardHeader>
                 <CardTitle>Upload Document</CardTitle>
-                <CardDescription>Supported formats: PDF, DOCX (Max 10MB)</CardDescription>
+                <CardDescription>Supported formats: PDF, DOC, DOCX, TXT (Max 10MB)</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div 
@@ -123,7 +173,7 @@ export default function ContractUpload() {
                     type="file" 
                     id="file-upload" 
                     className="hidden" 
-                    accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" 
+                    accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" 
                     onChange={handleFileChange}
                   />
                   <Button asChild variant="outline" className="bg-white">

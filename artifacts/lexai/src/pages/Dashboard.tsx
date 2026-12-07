@@ -1,8 +1,8 @@
 import { Link } from "wouter";
 import { 
   useGetDashboardStats, 
-  useGetMySubscription, 
-  useListDocuments 
+  useListDocuments,
+  useListMyContracts,
 } from "@workspace/api-client-react";
 import { useUser } from "@clerk/react";
 import { 
@@ -46,8 +46,11 @@ export default function Dashboard() {
   const { user } = useUser();
   const { data: stats, isLoading: isStatsLoading } = useGetDashboardStats();
   const { data: recentDocs, isLoading: isDocsLoading } = useListDocuments(); 
+  const { data: contracts, isLoading: isContractsLoading } = useListMyContracts();
 
   const docsToDisplay = recentDocs?.slice(0, 5) || [];
+  const totalContracts = contracts?.length || 0;
+  const readyContracts = contracts?.filter((c) => c.status === "ready").length || 0;
   
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -90,10 +93,10 @@ export default function Dashboard() {
       {/* Stats Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
         {[
-          { title: "Documents Generated", value: stats?.totalDocuments || 0, icon: FileSignature, color: "text-indigo-600", bg: "bg-indigo-50" },
-          { title: "Contracts Reviewed", value: "0", icon: Search, color: "text-emerald-600", bg: "bg-emerald-50" },
-          { title: "Risky Clauses Found", value: "0", icon: ShieldAlert, color: "text-amber-600", bg: "bg-amber-50" },
-          { title: "RAG Documents", value: "11", icon: BookOpen, color: "text-blue-600", bg: "bg-blue-50" }
+          { title: "Documents Generated", value: stats?.totalDocuments || 0, loading: isStatsLoading, icon: FileSignature, color: "text-indigo-600", bg: "bg-indigo-50" },
+          { title: "Contracts Uploaded", value: totalContracts, loading: isContractsLoading, icon: Search, color: "text-emerald-600", bg: "bg-emerald-50" },
+          { title: "Contracts Indexed", value: readyContracts, loading: isContractsLoading, icon: ShieldAlert, color: "text-amber-600", bg: "bg-amber-50" },
+          { title: "Used This Month", value: stats?.documentsThisMonth || 0, loading: isStatsLoading, icon: BookOpen, color: "text-blue-600", bg: "bg-blue-50" }
         ].map((stat, i) => (
           <motion.div key={i} variants={itemVariants} whileHover={{ y: -4, scale: 1.02 }} transition={{ type: "spring", stiffness: 400 }}>
             <Card className="border-slate-200 shadow-sm overflow-hidden group">
@@ -103,7 +106,7 @@ export default function Dashboard() {
                 </div>
                 <div>
                   <p className="text-sm font-medium text-slate-500">{stat.title}</p>
-                  {isStatsLoading ? (
+                  {stat.loading ? (
                     <Skeleton className="h-8 w-16 mt-1" />
                   ) : (
                     <h3 className="text-2xl font-bold text-slate-900 tracking-tight">{stat.value}</h3>
@@ -123,7 +126,7 @@ export default function Dashboard() {
             { title: "AI Document Generator", desc: "Create legally structured documents in seconds.", link: "/documents/new", icon: FileText, color: "from-indigo-500 to-blue-500" },
             { title: "Contract Review", desc: "Upload a contract and identify risky clauses.", link: "/contracts/review", icon: ShieldAlert, color: "from-emerald-500 to-teal-500" },
             { title: "Legal Assistant", desc: "Ask questions about Indian law and your documents.", link: "/ask", icon: MessageSquareText, color: "from-purple-500 to-pink-500" },
-            { title: "Clause Explainer", desc: "Turn complex legal language into simple language.", link: "/clause-explainer", icon: BookOpen, color: "from-amber-500 to-orange-500" },
+            { title: "Clause Explainer", desc: "Turn complex legal language into simple language.", link: "/explain", icon: BookOpen, color: "from-amber-500 to-orange-500" },
             { title: "Negotiation Assistant", desc: "Get AI-powered suggestions for negotiating contract terms.", link: "/negotiate", icon: Scale, color: "from-blue-500 to-cyan-500" }
           ].map((action, i) => (
             <motion.div key={i} variants={itemVariants} whileHover={{ y: -6, scale: 1.02 }} whileTap={{ scale: 0.98 }}>

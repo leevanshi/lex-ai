@@ -29,6 +29,7 @@ import { retrieveRelevantContractChunks } from "../lib/retrieval";
 import { logger } from "../lib/logger";
 import { cloudwatchService } from "../lib/aws/cloudwatchService";
 import { config } from "../lib/config";
+import { userAiQuotaGuard } from "../lib/security";
 
 const router: IRouter = Router();
 
@@ -338,6 +339,15 @@ router.get("/user/:userId", requireAuth, async (req, res): Promise<void> => {
 // Explain clause (authenticated + Zod validated)
 router.post("/explain", requireAuth, async (req, res): Promise<void> => {
   try {
+    const clerkUserId = ((req as any).clerkUserId as string) || req.ip || "anonymous";
+    const quota = userAiQuotaGuard.checkAndConsume(clerkUserId);
+    if (!quota.allowed) {
+      res.status(429).json({
+        error: `Hourly AI query limit reached. Please try again in ${quota.retryAfterSeconds}s.`,
+      });
+      return;
+    }
+
     const parsed = ExplainClauseSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid clause payload" });
@@ -355,6 +365,15 @@ router.post("/explain", requireAuth, async (req, res): Promise<void> => {
 // Generate negotiation suggestions (authenticated + Zod validated)
 router.post("/negotiate", requireAuth, async (req, res): Promise<void> => {
   try {
+    const clerkUserId = ((req as any).clerkUserId as string) || req.ip || "anonymous";
+    const quota = userAiQuotaGuard.checkAndConsume(clerkUserId);
+    if (!quota.allowed) {
+      res.status(429).json({
+        error: `Hourly AI query limit reached. Please try again in ${quota.retryAfterSeconds}s.`,
+      });
+      return;
+    }
+
     const parsed = NegotiateClauseSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid negotiation payload" });
@@ -495,6 +514,14 @@ router.post("/:id/analyze", requireAuth, async (req, res): Promise<void> => {
     const user = await resolveAuthenticatedUser(req, res);
     if (!user) return;
 
+    const quota = userAiQuotaGuard.checkAndConsume(user.clerkId);
+    if (!quota.allowed) {
+      res.status(429).json({
+        error: `Hourly AI query limit reached. Please try again in ${quota.retryAfterSeconds}s.`,
+      });
+      return;
+    }
+
     const contractId = parsePositiveIntId(req.params.id);
     if (!contractId) {
       res.status(400).json({ error: "Invalid contract ID" });
@@ -524,6 +551,14 @@ router.post("/:id/query", requireAuth, async (req, res): Promise<void> => {
   try {
     const user = await resolveAuthenticatedUser(req, res);
     if (!user) return;
+
+    const quota = userAiQuotaGuard.checkAndConsume(user.clerkId);
+    if (!quota.allowed) {
+      res.status(429).json({
+        error: `Hourly AI query limit reached. Please try again in ${quota.retryAfterSeconds}s.`,
+      });
+      return;
+    }
 
     const contractId = parsePositiveIntId(req.params.id);
     if (!contractId) {

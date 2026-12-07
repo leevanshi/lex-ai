@@ -2,6 +2,7 @@ import { pgTable, text, serial, integer, timestamp, jsonb, boolean, vector, inde
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
+import { documentsTable } from "./documents";
 
 export const contractsTable = pgTable("contracts", {
   id: serial("id").primaryKey(),
@@ -52,7 +53,7 @@ export const contractAnalysesTable = pgTable("contract_analyses", {
 export const aiDraftsTable = pgTable("ai_drafts", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").notNull().references(() => usersTable.id),
-  documentId: integer("document_id").references(() => usersTable.id),
+  documentId: integer("document_id").references(() => documentsTable.id, { onDelete: "set null" }),
   prompt: text("prompt").notNull(),
   generatedContent: text("generated_content").notNull(),
   model: text("model").notNull(),

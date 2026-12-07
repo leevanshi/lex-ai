@@ -33,12 +33,18 @@ export function redactLogPayload<T extends Record<string, any>>(payload: T): Rec
  */
 export class UserAiQuotaGuard {
   private windows = new Map<string, number[]>();
-  private readonly maxRequests: number;
+  private maxRequests: number;
   private readonly windowMs: number;
 
   constructor(maxRequests = 30, windowMs = 60 * 60 * 1000) {
     this.maxRequests = maxRequests;
     this.windowMs = windowMs;
+  }
+
+  public configure(maxRequests: number): void {
+    if (Number.isFinite(maxRequests) && maxRequests > 0) {
+      this.maxRequests = Math.floor(maxRequests);
+    }
   }
 
   public checkAndConsume(userKey: string, nowMs = Date.now()): {
@@ -65,7 +71,4 @@ export class UserAiQuotaGuard {
   }
 }
 
-export const userAiQuotaGuard = new UserAiQuotaGuard(
-  Number(process.env.MAX_AI_REQUESTS_PER_USER || 30),
-  60 * 60 * 1000
-);
+export const userAiQuotaGuard = new UserAiQuotaGuard(30, 60 * 60 * 1000);

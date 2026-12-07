@@ -9,7 +9,9 @@ import {
   LogOut,
   Plus,
   Scale,
-  MessageSquareText
+  MessageSquareText,
+  ShieldAlert,
+  BookOpen
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
@@ -27,6 +29,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const navigation = [
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { name: "Ask LexAI", href: "/ask", icon: MessageSquareText },
+    { name: "Contracts", href: "/contracts", icon: ShieldAlert },
+    { name: "Clause Explainer", href: "/explain", icon: BookOpen },
+    { name: "Negotiate", href: "/negotiate", icon: Scale },
     { name: "Documents", href: "/documents", icon: FileText },
     { name: "Subscription", href: "/subscription", icon: CreditCard },
     { name: "Settings", href: "/settings", icon: SettingsIcon },

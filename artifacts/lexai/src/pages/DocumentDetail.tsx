@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from "react";
-import { useParams, Link } from "wouter";
+import { useParams, Link, useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { 
   getGetDocumentQueryOptions, 
   useUpdateDocument,
+  useDeleteDocument,
   downloadDocument
 } from "@workspace/api-client-react";
 import { format } from "date-fns";
@@ -16,22 +17,36 @@ import {
   Clock, 
   CheckCircle2, 
   AlertCircle,
-  Save
+  Save,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 export default function DocumentDetail() {
   const params = useParams();
   const id = Number(params.id);
+  const [, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
   const { data: document, isLoading } = useQuery(getGetDocumentQueryOptions(id));
   const updateDocument = useUpdateDocument();
+  const deleteDocument = useDeleteDocument();
 
   const [isEditing, setIsEditing] = useState(false);
   const [content, setContent] = useState("");
@@ -86,6 +101,47 @@ export default function DocumentDetail() {
       toast({ title: "Download ready", description: "Your document has been downloaded." });
     } catch (error) {
       toast({ title: "Error", description: "Failed to download document.", variant: "destructive" });
+    }
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleShare = async () => {
+    const shareText = document?.content || "";
+    const shareTitle = document?.title || "LexAI Document";
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: shareTitle, text: shareText });
+        return;
+      }
+      await navigator.clipboard.writeText(shareText || window.location.href);
+      toast({
+        title: "Copied to clipboard",
+        description: "Document content has been copied so you can paste or share it.",
+      });
+    } catch {
+      toast({
+        title: "Share cancelled",
+        description: "Could not share or copy document content.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleDelete = async () => {
+    try {
+      await deleteDocument.mutateAsync({ id });
+      await queryClient.invalidateQueries({ queryKey: ["/api/documents"] });
+      toast({ title: "Document deleted", description: "The document has been permanently removed." });
+      setLocation("/documents");
+    } catch {
+      toast({
+        title: "Delete failed",
+        description: "Could not delete this document.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -173,12 +229,56 @@ export default function DocumentDetail() {
           </div>
           
           <div className="flex gap-2">
-            <Button variant="outline" size="icon" className="h-9 w-9 text-slate-500" title="Print">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9 text-slate-500"
+              title="Print"
+              onClick={handlePrint}
+            >
               <Printer className="w-4 h-4" />
             </Button>
-            <Button variant="outline" size="icon" className="h-9 w-9 text-slate-500" title="Share">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9 text-slate-500"
+              title="Copy / Share"
+              onClick={handleShare}
+            >
               <Share2 className="w-4 h-4" />
             </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-9 w-9 text-slate-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50"
+                  title="Delete document"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete this document?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This permanently deletes &ldquo;{document.title}&rdquo; and cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={handleDelete}
+                    className="bg-red-600 hover:bg-red-700 text-white"
+                  >
+                    Delete
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </div>
       </Card>
@@ -216,10 +316,19 @@ export default function DocumentDetail() {
   );
 }
 
-// Simple fallback markdown renderer since react-markdown installation failed on network
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Simple fallback markdown renderer with HTML escaping to prevent XSS
 function renderSimpleMarkdown(text: string) {
   if (!text) return "";
-  let html = text;
+  let html = escapeHtml(text);
   
   // Headers
   html = html.replace(/^### (.*$)/gim, '<h3>$1</h3>');

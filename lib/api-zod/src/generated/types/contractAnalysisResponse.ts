@@ -9,7 +9,9 @@ import type { ContractAnalysisResponseRiskLevel } from './contractAnalysisRespon
 import type { ContractAnalysisResponseRiskyClausesItem } from './contractAnalysisResponseRiskyClausesItem';
 
 export interface ContractAnalysisResponse {
+  id?: number;
   riskLevel: ContractAnalysisResponseRiskLevel;
   summary: string;
+  analyzedAt?: string;
   riskyClauses: ContractAnalysisResponseRiskyClausesItem[];
 }

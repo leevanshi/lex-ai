@@ -77,13 +77,23 @@ export default function DocumentWizard() {
     }
   });
 
-  // Re-initialize form when type changes
+  // Re-initialize form when type changes and pre-fill saved organization defaults
   const handleTypeSelect = (type: any) => {
+    const savedCompany = localStorage.getItem("lexai_company_name")?.trim() || "";
+    const savedJurisdiction = localStorage.getItem("lexai_default_jurisdiction")?.trim() || "";
+    const companyFieldIds = new Set(["companyName", "employerName", "disclosingParty", "serviceProvider", "assignee"]);
+
     setSelectedType(type);
     form.reset({
       title: `${type.name} - ${format(new Date(), 'MMM d, yyyy')}`,
       ...(type.questions || []).reduce((acc: any, q: any) => {
-        acc[q.id] = "";
+        if (savedCompany && companyFieldIds.has(q.id)) {
+          acc[q.id] = savedCompany;
+        } else if (savedJurisdiction && q.id === "state") {
+          acc[q.id] = savedJurisdiction;
+        } else {
+          acc[q.id] = "";
+        }
         return acc;
       }, {})
     });

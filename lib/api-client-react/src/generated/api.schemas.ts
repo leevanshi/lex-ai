@@ -9,6 +9,37 @@ export interface HealthStatus {
   status: string;
 }
 
+export type HealthReadinessStatus = typeof HealthReadinessStatus[keyof typeof HealthReadinessStatus];
+
+
+export const HealthReadinessStatus = {
+  ok: 'ok',
+  degraded: 'degraded',
+} as const;
+
+export type HealthReadinessDatabase = typeof HealthReadinessDatabase[keyof typeof HealthReadinessDatabase];
+
+
+export const HealthReadinessDatabase = {
+  ok: 'ok',
+  error: 'error',
+} as const;
+
+export type HealthReadinessProviders = {
+  ai: string;
+  embeddings: string;
+  reranker: string;
+  storage: string;
+};
+
+export interface HealthReadiness {
+  status: HealthReadinessStatus;
+  database: HealthReadinessDatabase;
+  providers: HealthReadinessProviders;
+  latencyMs: number;
+  timestamp: string;
+}
+
 export type UserProfilePlan = typeof UserProfilePlan[keyof typeof UserProfilePlan];
 
 
@@ -309,8 +340,10 @@ export type ContractAnalysisResponseRiskyClausesItem = {
 };
 
 export interface ContractAnalysisResponse {
+  id?: number;
   riskLevel: ContractAnalysisResponseRiskLevel;
   summary: string;
+  analyzedAt?: string;
   riskyClauses: ContractAnalysisResponseRiskyClausesItem[];
 }
 
@@ -504,6 +537,10 @@ status?: string;
 export type UploadContractBody = {
   file: Blob;
   title?: string;
+};
+
+export type AnalyzeContractParams = {
+force?: boolean;
 };
 
 export type ExplainClauseBody = {

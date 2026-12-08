@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { useListDocuments } from "@workspace/api-client-react";
+import { useGetDocumentTypes, useListDocuments } from "@workspace/api-client-react";
 import { format } from "date-fns";
 import { 
   FileText, 
@@ -27,7 +27,8 @@ export default function Documents() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
 
-  // Fetch documents using the generated hook
+  // Fetch documents and available document types using the generated hooks
+  const { data: documentTypes } = useGetDocumentTypes();
   const { data: documents, isLoading } = useListDocuments({
     status: statusFilter !== "all" ? statusFilter : undefined,
     type: typeFilter !== "all" ? typeFilter : undefined,
@@ -84,12 +85,23 @@ export default function Documents() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Types</SelectItem>
-              <SelectItem value="nda">NDA</SelectItem>
-              <SelectItem value="service_agreement">Service Agreement</SelectItem>
-              <SelectItem value="employment_contract">Employment Contract</SelectItem>
-              <SelectItem value="ip_assignment">IP Assignment</SelectItem>
-              <SelectItem value="privacy_policy">Privacy Policy</SelectItem>
-              <SelectItem value="terms_of_service">Terms of Service</SelectItem>
+              {documentTypes && documentTypes.length > 0 ? (
+                documentTypes.map((dt) => (
+                  <SelectItem key={dt.id} value={dt.id}>
+                    {dt.name}
+                  </SelectItem>
+                ))
+              ) : (
+                <>
+                  <SelectItem value="nda">NDA</SelectItem>
+                  <SelectItem value="service-agreement">Service Agreement</SelectItem>
+                  <SelectItem value="ip-assignment">IP Assignment</SelectItem>
+                  <SelectItem value="employment-contract">Employment Contract</SelectItem>
+                  <SelectItem value="terms-of-service">Terms of Service</SelectItem>
+                  <SelectItem value="privacy-policy">Privacy Policy</SelectItem>
+                  <SelectItem value="founder-agreement">Co-Founder Agreement</SelectItem>
+                </>
+              )}
             </SelectContent>
           </Select>
         </div>

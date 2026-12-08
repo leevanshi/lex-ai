@@ -48,6 +48,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
 
+  /health/ready:
+    get:
+      operationId: getHealthReadiness
+      tags: [health]
+      summary: Readiness check including database connectivity and active provider configuration
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthReadiness"
+        "503":
+          description: Degraded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthReadiness"
+
   /users/me:
     get:
       operationId: getMe
@@ -551,17 +570,43 @@ paths:
         "500":
           description: Server error
 
-  /contracts/{id}/analyze:
-    post:
-      operationId: analyzeContract
+  /contracts/{id}/analysis:
+    get:
+      operationId: getContractAnalysis
       tags: [contracts]
-      summary: Analyze a contract for risks
+      summary: Get the latest saved risk analysis for a contract
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: integer
+      responses:
+        "200":
+          description: Saved contract analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractAnalysisResponse"
+        "404":
+          description: Not found
+
+  /contracts/{id}/analyze:
+    post:
+      operationId: analyzeContract
+      tags: [contracts]
+      summary: Analyze a contract for risks (reuses saved analysis unless force=true)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: force
+          in: query
+          required: false
+          schema:
+            type: boolean
       responses:
         "200":
           description: Contract analysis
@@ -719,6 +764,33 @@ components:
       required: [status]
       properties:
         status:
+          type: string
+
+    HealthReadiness:
+      type: object
+      required: [status, database, providers, latencyMs, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        database:
+          type: string
+          enum: [ok, error]
+        providers:
+          type: object
+          required: [ai, embeddings, reranker, storage]
+          properties:
+            ai:
+              type: string
+            embeddings:
+              type: string
+            reranker:
+              type: string
+            storage:
+              type: string
+        latencyMs:
+          type: integer
+        timestamp:
           type: string
 
     UserProfile:
@@ -1067,10 +1139,14 @@ components:
       type: object
       required: [riskLevel, summary, riskyClauses]
       properties:
+        id:
+          type: integer
         riskLevel:
           type: string
           enum: [low, medium, high]
         summary:
+          type: string
+        analyzedAt:
           type: string
         riskyClauses:
           type: array

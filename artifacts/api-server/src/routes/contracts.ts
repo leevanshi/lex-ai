@@ -508,19 +508,81 @@ router.delete("/:id", requireAuth, async (req, res): Promise<void> => {
   }
 });
 
-// Analyze contract (owner only)
-router.post("/:id/analyze", requireAuth, async (req, res): Promise<void> => {
+function serializeContractAnalysis(record: typeof contractAnalysesTable.$inferSelect) {
+  const result = (record.result && typeof record.result === "object" ? record.result : {}) as {
+    riskLevel?: string;
+    summary?: string;
+    riskyClauses?: Array<{ text: string; risk: string; suggestion: string }>;
+  };
+
+  const riskLevel =
+    record.riskLevel === "low" || record.riskLevel === "medium" || record.riskLevel === "high"
+      ? record.riskLevel
+      : result.riskLevel === "low" || result.riskLevel === "medium" || result.riskLevel === "high"
+        ? result.riskLevel
+        : "medium";
+
+  return {
+    id: record.id,
+    riskLevel,
+    summary: record.summary || result.summary || "",
+    riskyClauses: Array.isArray(result.riskyClauses) ? result.riskyClauses : [],
+    analyzedAt: record.createdAt.toISOString(),
+  };
+}
+
+// Get latest saved risk analysis for a contract (owner only)
+router.get("/:id/analysis", requireAuth, async (req, res): Promise<void> => {
   try {
     const user = await resolveAuthenticatedUser(req, res);
     if (!user) return;
 
-    const quota = userAiQuotaGuard.checkAndConsume(user.clerkId);
-    if (!quota.allowed) {
-      res.status(429).json({
-        error: `Hourly AI query limit reached. Please try again in ${quota.retryAfterSeconds}s.`,
-      });
+    const contractId = parsePositiveIntId(req.params.id);
+    if (!contractId) {
+      res.status(400).json({ error: "Invalid contract ID" });
       return;
     }
+
+    const [contract] = await db
+      .select({ id: contractsTable.id })
+      .from(contractsTable)
+      .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
+
+    if (!contract) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    const [latest] = await db
+      .select()
+      .from(contractAnalysesTable)
+      .where(
+        and(
+          eq(contractAnalysesTable.contractId, contractId),
+          eq(contractAnalysesTable.userId, user.id),
+          eq(contractAnalysesTable.analysisType, "review"),
+        ),
+      )
+      .orderBy(desc(contractAnalysesTable.createdAt))
+      .limit(1);
+
+    if (!latest) {
+      res.status(404).json({ error: "No saved analysis found for this contract" });
+      return;
+    }
+
+    res.json(serializeContractAnalysis(latest));
+  } catch (error) {
+    logger.error({ err: error }, "Get contract analysis error");
+    res.status(500).json({ error: "Failed to fetch contract analysis" });
+  }
+});
+
+// Analyze contract (owner only, persists result in contract_analyses and reuses cached result unless force=true)
+router.post("/:id/analyze", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
 
     const contractId = parsePositiveIntId(req.params.id);
     if (!contractId) {
@@ -538,8 +600,49 @@ router.post("/:id/analyze", requireAuth, async (req, res): Promise<void> => {
       return;
     }
 
+    const forceRefresh = req.query.force === "true" || req.body?.force === true;
+    if (!forceRefresh) {
+      const [existing] = await db
+        .select()
+        .from(contractAnalysesTable)
+        .where(
+          and(
+            eq(contractAnalysesTable.contractId, contractId),
+            eq(contractAnalysesTable.userId, user.id),
+            eq(contractAnalysesTable.analysisType, "review"),
+          ),
+        )
+        .orderBy(desc(contractAnalysesTable.createdAt))
+        .limit(1);
+
+      if (existing) {
+        res.json(serializeContractAnalysis(existing));
+        return;
+      }
+    }
+
+    const quota = userAiQuotaGuard.checkAndConsume(user.clerkId);
+    if (!quota.allowed) {
+      res.status(429).json({
+        error: `Hourly AI query limit reached. Please try again in ${quota.retryAfterSeconds}s.`,
+      });
+      return;
+    }
+
     const analysis = await aiService.analyzeContract(contract.content);
-    res.json(analysis);
+    const [saved] = await db
+      .insert(contractAnalysesTable)
+      .values({
+        contractId: contract.id,
+        userId: user.id,
+        analysisType: "review",
+        result: analysis,
+        summary: analysis.summary,
+        riskLevel: analysis.riskLevel,
+      })
+      .returning();
+
+    res.json(serializeContractAnalysis(saved));
   } catch (error) {
     logger.error({ err: error }, "Analyze contract error");
     res.status(500).json({ error: "Failed to analyze contract" });

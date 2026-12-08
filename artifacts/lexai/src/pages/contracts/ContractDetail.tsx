@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { useParams, Link } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { 
   getGetContractQueryOptions,
+  getGetContractAnalysisQueryOptions,
+  getGetContractAnalysisQueryKey,
   getContractDownloadUrl,
   useQueryContract,
   useAnalyzeContract,
   useNegotiateClause,
+  type ContractAnalysisResponse,
   type ContractQuerySource,
 } from "@workspace/api-client-react";
 import { format } from "date-fns";
@@ -28,6 +31,9 @@ import {
   ThumbsUp,
   Loader2,
   Download,
+  RefreshCw,
+  Copy,
+  Check,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -47,11 +53,17 @@ export default function ContractDetail() {
   const params = useParams();
   const id = Number(params.id);
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   
   const { data: contract, isLoading } = useQuery({
     ...getGetContractQueryOptions(id),
     refetchInterval: (query) =>
       query.state.data?.status === "processing" ? 2000 : false,
+  });
+  const { data: savedAnalysis } = useQuery({
+    ...getGetContractAnalysisQueryOptions(id),
+    enabled: Boolean(id) && contract?.status === "ready",
+    retry: false,
   });
   const queryContract = useQueryContract();
   const analyzeContract = useAnalyzeContract();
@@ -63,13 +75,15 @@ export default function ContractDetail() {
     { role: 'ai', content: "Hello! I have analyzed this contract. You can ask me any questions about its clauses, obligations, or risks." }
   ]);
   const [question, setQuestion] = useState("");
-  const [analysis, setAnalysis] = useState<any>(null);
+  const [analysisOverride, setAnalysisOverride] = useState<ContractAnalysisResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   
   const [negotiatingClauseIdx, setNegotiatingClauseIdx] = useState<number | null>(null);
   const [negotiationResult, setNegotiationResult] = useState<any>(null);
-  const [, setNegotiationPosition] = useState<'favorable' | 'unfavorable'>('unfavorable');
+  const [copiedRevisionKey, setCopiedRevisionKey] = useState<string | null>(null);
+
+  const analysis = analysisOverride ?? savedAnalysis ?? null;
 
   const handleDownloadOriginal = async () => {
     if (!id || isDownloading) return;
@@ -107,14 +121,22 @@ export default function ContractDetail() {
     }
   };
 
-  const handleRunAnalysis = async () => {
-    if (!id || isAnalyzing || analysis) return;
+  const handleRunAnalysis = async (force = false) => {
+    if (!id || isAnalyzing || (!force && analysis)) return;
     setIsAnalyzing(true);
     try {
-      const result = await analyzeContract.mutateAsync({ id });
-      setAnalysis(result);
-    } catch (err) {
-      console.error(err);
+      const result = await analyzeContract.mutateAsync({
+        id,
+        ...(force ? { params: { force: true } } : {}),
+      });
+      setAnalysisOverride(result);
+      queryClient.setQueryData(getGetContractAnalysisQueryKey(id), result);
+    } catch (err: any) {
+      toast({
+        title: "Analysis failed",
+        description: err?.data?.error || "Could not complete contract risk analysis.",
+        variant: "destructive",
+      });
     } finally {
       setIsAnalyzing(false);
     }
@@ -122,16 +144,25 @@ export default function ContractDetail() {
 
   const handleNegotiate = async (clauseText: string, idx: number, position: 'favorable' | 'unfavorable') => {
     setNegotiatingClauseIdx(idx);
-    setNegotiationPosition(position);
     setNegotiationResult(null);
     try {
       const result = await negotiateClause.mutateAsync({
         data: { clause: clauseText, position }
       });
       setNegotiationResult(result);
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      toast({
+        title: "Negotiation failed",
+        description: err?.data?.error || "Could not generate counter-proposals.",
+        variant: "destructive",
+      });
     }
+  };
+
+  const handleCopyRevision = async (text: string, key: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopiedRevisionKey(key);
+    setTimeout(() => setCopiedRevisionKey(null), 2000);
   };
 
   if (isLoading) {
@@ -226,7 +257,7 @@ export default function ContractDetail() {
                   <TabsTrigger value="chat" className="data-[state=active]:bg-slate-100 data-[state=active]:text-indigo-700 gap-2">
                     <MessageSquareText className="w-4 h-4" /> Contract Assistant
                   </TabsTrigger>
-                  <TabsTrigger value="risks" className="data-[state=active]:bg-slate-100 data-[state=active]:text-amber-700 gap-2" onClick={handleRunAnalysis}>
+                  <TabsTrigger value="risks" className="data-[state=active]:bg-slate-100 data-[state=active]:text-amber-700 gap-2" onClick={() => handleRunAnalysis(false)}>
                     <ShieldAlert className="w-4 h-4" /> Risk Analysis & Negotiation
                   </TabsTrigger>
                 </TabsList>
@@ -331,21 +362,31 @@ export default function ContractDetail() {
 
               <TabsContent value="risks" className="flex-1 m-0 h-full overflow-hidden flex flex-col border-none outline-none">
                 <ScrollArea className="flex-1 p-4 bg-slate-50/50">
-                  {!analysis && isAnalyzing && (
-                    <div className="flex flex-col items-center justify-center h-48 space-y-4 opacity-50">
+                  {!analysis && !isAnalyzing && (
+                    <div className="flex flex-col items-center justify-center h-48 space-y-3 text-center">
+                      <Shield className="w-10 h-10 text-slate-300" />
+                      <p className="text-sm text-slate-500">Run AI risk analysis to flag risky clauses and generate negotiation alternatives.</p>
+                      <Button onClick={() => handleRunAnalysis(false)} size="sm" className="bg-indigo-600 hover:bg-indigo-700">
+                        Run Risk Analysis
+                      </Button>
+                    </div>
+                  )}
+
+                  {isAnalyzing && (
+                    <div className="flex flex-col items-center justify-center h-48 space-y-4 opacity-70">
                       <div className="w-8 h-8 border-4 border-slate-200 border-t-amber-500 rounded-full animate-spin" />
                       <p className="text-sm font-medium text-slate-500">Analyzing clauses for risks...</p>
                     </div>
                   )}
 
-                  {analysis && (
+                  {analysis && !isAnalyzing && (
                     <motion.div 
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       className="space-y-6"
                     >
                       <Card className="p-4 border-slate-200 bg-white">
-                        <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
                           <h3 className="font-semibold text-slate-900 flex items-center gap-2">
                             {analysis.riskLevel === 'high' ? <ShieldAlert className="text-red-500 w-5 h-5" /> : 
                              analysis.riskLevel === 'medium' ? <Shield className="text-amber-500 w-5 h-5" /> :
@@ -353,6 +394,23 @@ export default function ContractDetail() {
                             }
                             Overall Risk: <span className="capitalize">{analysis.riskLevel}</span>
                           </h3>
+                          <div className="flex items-center gap-2">
+                            {analysis.analyzedAt && (
+                              <span className="text-xs text-slate-400">
+                                Analyzed {format(new Date(analysis.analyzedAt), 'MMM d, yyyy')}
+                              </span>
+                            )}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-xs gap-1"
+                              onClick={() => handleRunAnalysis(true)}
+                              disabled={isAnalyzing}
+                            >
+                              <RefreshCw className="w-3 h-3" /> Re-run
+                            </Button>
+                          </div>
                         </div>
                         <p className="text-sm text-slate-600 leading-relaxed">{analysis.summary}</p>
                       </Card>
@@ -377,10 +435,10 @@ export default function ContractDetail() {
                                   size="sm" 
                                   variant="outline" 
                                   className="h-7 text-xs bg-white text-slate-600 hover:text-indigo-600"
-                                  onClick={() => handleNegotiate(clause.text, i, 'favorable')}
+                                  onClick={() => handleNegotiate(clause.text, i, 'unfavorable')}
                                   disabled={negotiateClause.isPending && negotiatingClauseIdx === i}
                                 >
-                                  <ThumbsUp className="w-3 h-3 mr-1" /> Make Favorable
+                                  <ThumbsUp className="w-3 h-3 mr-1" /> Counter Risky Clause
                                 </Button>
                               </div>
                             </div>
@@ -417,13 +475,35 @@ export default function ContractDetail() {
                                       <div className="flex items-center gap-2 text-sm text-slate-500">
                                         <Loader2 className="w-4 h-4 animate-spin" /> Generating counter-proposals...
                                       </div>
-                                    ) : negotiationResult?.suggestions?.map((sug: any, j: number) => (
-                                      <div key={j} className="mb-4 last:mb-0 bg-slate-50 border border-slate-200 rounded-lg p-3">
-                                        <p className="text-sm text-slate-800 font-medium mb-1">Proposed Revision:</p>
-                                        <p className="text-sm text-slate-600 bg-white p-2 border border-slate-100 rounded mb-2">"{sug.suggestedText}"</p>
-                                        <p className="text-xs text-slate-500"><span className="font-semibold">Reasoning:</span> {sug.reasoning}</p>
-                                      </div>
-                                    ))}
+                                    ) : negotiationResult?.suggestions?.map((sug: any, j: number) => {
+                                      const copyKey = `${i}-${j}`;
+                                      return (
+                                        <div key={j} className="mb-4 last:mb-0 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                                          <div className="flex items-center justify-between mb-1">
+                                            <p className="text-sm text-slate-800 font-medium">Proposed Revision:</p>
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="sm"
+                                              className="h-6 text-xs gap-1"
+                                              onClick={() => handleCopyRevision(sug.suggestedText, copyKey)}
+                                            >
+                                              {copiedRevisionKey === copyKey ? (
+                                                <>
+                                                  <Check className="w-3 h-3 text-emerald-600" /> Copied
+                                                </>
+                                              ) : (
+                                                <>
+                                                  <Copy className="w-3 h-3" /> Copy
+                                                </>
+                                              )}
+                                            </Button>
+                                          </div>
+                                          <p className="text-sm text-slate-600 bg-white p-2 border border-slate-100 rounded mb-2">"{sug.suggestedText}"</p>
+                                          <p className="text-xs text-slate-500"><span className="font-semibold">Reasoning:</span> {sug.reasoning}</p>
+                                        </div>
+                                      );
+                                    })}
                                   </motion.div>
                                 )}
                               </AnimatePresence>

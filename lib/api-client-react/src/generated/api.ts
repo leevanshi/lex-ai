@@ -23,6 +23,7 @@ import type {
   AiDraft,
   AiDraftInput,
   AiDraftResult,
+  AnalyzeContractParams,
   AskLegalInput,
   AskLegalResponse,
   ConfirmContractUploadInput,
@@ -39,6 +40,7 @@ import type {
   DocumentUpdate,
   ExplainClause200,
   ExplainClauseBody,
+  HealthReadiness,
   HealthStatus,
   IngestLegalDocumentInput,
   IngestionJobResult,
@@ -210,6 +212,83 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetHealthQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getGetHealthReadinessUrl = () => {
+
+
+
+
+  return `/api/health/ready`
+}
+
+/**
+ * @summary Readiness check including database connectivity and active provider configuration
+ */
+export const getHealthReadiness = async ( options?: RequestInit): Promise<HealthReadiness> => {
+
+  return customFetch<HealthReadiness>(getGetHealthReadinessUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHealthReadinessQueryKey = () => {
+    return [
+    `/api/health/ready`
+    ] as const;
+    }
+
+
+export const getGetHealthReadinessQueryOptions = <TData = Awaited<ReturnType<typeof getHealthReadiness>>, TError = ErrorType<HealthReadiness>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthReadiness>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHealthReadinessQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHealthReadiness>>> = ({ signal }) => getHealthReadiness({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthReadiness>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetHealthReadinessQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthReadiness>>>
+export type GetHealthReadinessQueryError = ErrorType<HealthReadiness>
+
+
+/**
+ * @summary Readiness check including database connectivity and active provider configuration
+ */
+
+export function useGetHealthReadiness<TData = Awaited<ReturnType<typeof getHealthReadiness>>, TError = ErrorType<HealthReadiness>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthReadiness>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetHealthReadinessQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -2092,20 +2171,106 @@ export const useQueryContract = <TError = ErrorType<void>,
       return useMutation(getQueryContractMutationOptions(options));
     }
 
-export const getAnalyzeContractUrl = (id: number,) => {
+export const getGetContractAnalysisUrl = (id: number,) => {
 
 
 
 
-  return `/api/contracts/${id}/analyze`
+  return `/api/contracts/${id}/analysis`
 }
 
 /**
- * @summary Analyze a contract for risks
+ * @summary Get the latest saved risk analysis for a contract
  */
-export const analyzeContract = async (id: number, options?: RequestInit): Promise<ContractAnalysisResponse> => {
+export const getContractAnalysis = async (id: number, options?: RequestInit): Promise<ContractAnalysisResponse> => {
 
-  return customFetch<ContractAnalysisResponse>(getAnalyzeContractUrl(id),
+  return customFetch<ContractAnalysisResponse>(getGetContractAnalysisUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetContractAnalysisQueryKey = (id: number,) => {
+    return [
+    `/api/contracts/${id}/analysis`
+    ] as const;
+    }
+
+
+export const getGetContractAnalysisQueryOptions = <TData = Awaited<ReturnType<typeof getContractAnalysis>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getContractAnalysis>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetContractAnalysisQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getContractAnalysis>>> = ({ signal }) => getContractAnalysis(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getContractAnalysis>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetContractAnalysisQueryResult = NonNullable<Awaited<ReturnType<typeof getContractAnalysis>>>
+export type GetContractAnalysisQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the latest saved risk analysis for a contract
+ */
+
+export function useGetContractAnalysis<TData = Awaited<ReturnType<typeof getContractAnalysis>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getContractAnalysis>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetContractAnalysisQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getAnalyzeContractUrl = (id: number,
+    params?: AnalyzeContractParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/contracts/${id}/analyze?${stringifiedParams}` : `/api/contracts/${id}/analyze`
+}
+
+/**
+ * @summary Analyze a contract for risks (reuses saved analysis unless force=true)
+ */
+export const analyzeContract = async (id: number,
+    params?: AnalyzeContractParams, options?: RequestInit): Promise<ContractAnalysisResponse> => {
+
+  return customFetch<ContractAnalysisResponse>(getAnalyzeContractUrl(id,params),
   {
     ...options,
     method: 'POST'
@@ -2118,8 +2283,8 @@ export const analyzeContract = async (id: number, options?: RequestInit): Promis
 
 
 export const getAnalyzeContractMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeContract>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof analyzeContract>>, TError,{id: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeContract>>, TError,{id: number;params?: AnalyzeContractParams}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof analyzeContract>>, TError,{id: number;params?: AnalyzeContractParams}, TContext> => {
 
 const mutationKey = ['analyzeContract'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -2131,10 +2296,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof analyzeContract>>, {id: number}> = (props) => {
-          const {id} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof analyzeContract>>, {id: number;params?: AnalyzeContractParams}> = (props) => {
+          const {id,params} = props ?? {};
 
-          return  analyzeContract(id,requestOptions)
+          return  analyzeContract(id,params,requestOptions)
         }
 
 
@@ -2149,14 +2314,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AnalyzeContractMutationError = ErrorType<void>
 
     /**
- * @summary Analyze a contract for risks
+ * @summary Analyze a contract for risks (reuses saved analysis unless force=true)
  */
 export const useAnalyzeContract = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeContract>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeContract>>, TError,{id: number;params?: AnalyzeContractParams}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof analyzeContract>>,
         TError,
-        {id: number},
+        {id: number;params?: AnalyzeContractParams},
         TContext
       > => {
       return useMutation(getAnalyzeContractMutationOptions(options));

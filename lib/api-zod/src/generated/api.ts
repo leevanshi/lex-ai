@@ -25,6 +25,23 @@ export const GetHealthResponse = zod.object({
 
 
 /**
+ * @summary Readiness check including database connectivity and active provider configuration
+ */
+export const GetHealthReadinessResponse = zod.object({
+  "status": zod.enum(['ok', 'degraded']),
+  "database": zod.enum(['ok', 'error']),
+  "providers": zod.object({
+  "ai": zod.string(),
+  "embeddings": zod.string(),
+  "reranker": zod.string(),
+  "storage": zod.string()
+}),
+  "latencyMs": zod.number(),
+  "timestamp": zod.string()
+})
+
+
+/**
  * @summary Get current user profile
  */
 export const GetMeResponse = zod.object({
@@ -429,15 +446,41 @@ export const QueryContractResponse = zod.object({
 
 
 /**
- * @summary Analyze a contract for risks
+ * @summary Get the latest saved risk analysis for a contract
+ */
+export const GetContractAnalysisParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetContractAnalysisResponse = zod.object({
+  "id": zod.number().optional(),
+  "riskLevel": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string(),
+  "analyzedAt": zod.string().optional(),
+  "riskyClauses": zod.array(zod.object({
+  "text": zod.string(),
+  "risk": zod.string(),
+  "suggestion": zod.string()
+}))
+})
+
+
+/**
+ * @summary Analyze a contract for risks (reuses saved analysis unless force=true)
  */
 export const AnalyzeContractParams = zod.object({
   "id": zod.coerce.number()
 })
 
+export const AnalyzeContractQueryParams = zod.object({
+  "force": zod.coerce.boolean().optional()
+})
+
 export const AnalyzeContractResponse = zod.object({
+  "id": zod.number().optional(),
   "riskLevel": zod.enum(['low', 'medium', 'high']),
   "summary": zod.string(),
+  "analyzedAt": zod.string().optional(),
   "riskyClauses": zod.array(zod.object({
   "text": zod.string(),
   "risk": zod.string(),

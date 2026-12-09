@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { 
-  getGetMySubscriptionQueryOptions, 
+  getGetMySubscriptionQueryOptions,
+  getListDocumentsQueryKey,
+  getGetRecentDocumentsQueryKey,
+  getGetDashboardStatsQueryKey,
   useGetDocumentTypes, 
   useCreateDocument 
 } from "@workspace/api-client-react";
@@ -43,6 +46,7 @@ const GENERATION_STEPS = [
 export default function DocumentWizard() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [selectedType, setSelectedType] = useState<any>(null);
   const [genStepIdx, setGenStepIdx] = useState(0);
@@ -116,6 +120,12 @@ export default function DocumentWizard() {
             answers
           }
         });
+
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getListDocumentsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetRecentDocumentsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetDashboardStatsQueryKey() }),
+        ]);
         
         toast({
           title: "Document generated",
@@ -338,7 +348,7 @@ export default function DocumentWizard() {
                               ) : q.type === 'textarea' ? (
                                 <Textarea placeholder={q.placeholder} className="resize-none min-h-[100px] bg-white border-slate-200 focus-visible:ring-slate-900" {...field} />
                               ) : q.type === 'select' ? (
-                                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                <Select onValueChange={field.onChange} value={field.value || ""}>
                                   <SelectTrigger className="bg-white border-slate-200 focus:ring-slate-900">
                                     <SelectValue placeholder={q.placeholder || "Select an option"} />
                                   </SelectTrigger>

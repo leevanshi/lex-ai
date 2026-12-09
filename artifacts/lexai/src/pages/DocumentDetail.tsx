@@ -2,7 +2,10 @@ import { useState, useRef, useEffect } from "react";
 import { useParams, Link, useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { 
-  getGetDocumentQueryOptions, 
+  getGetDocumentQueryOptions,
+  getListDocumentsQueryKey,
+  getGetRecentDocumentsQueryKey,
+  getGetDashboardStatsQueryKey,
   useUpdateDocument,
   useDeleteDocument,
   downloadDocument
@@ -72,6 +75,10 @@ export default function DocumentDetail() {
       queryClient.setQueryData(getGetDocumentQueryOptions(id).queryKey, (old: any) => 
         old ? { ...old, content, status: 'completed' } : old
       );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListDocumentsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetRecentDocumentsQueryKey() }),
+      ]);
       
       setIsEditing(false);
       toast({
@@ -133,7 +140,11 @@ export default function DocumentDetail() {
   const handleDelete = async () => {
     try {
       await deleteDocument.mutateAsync({ id });
-      await queryClient.invalidateQueries({ queryKey: ["/api/documents"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListDocumentsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetRecentDocumentsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetDashboardStatsQueryKey() }),
+      ]);
       toast({ title: "Document deleted", description: "The document has been permanently removed." });
       setLocation("/documents");
     } catch {

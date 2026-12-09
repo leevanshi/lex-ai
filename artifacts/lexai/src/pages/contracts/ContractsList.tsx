@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { useListMyContracts, useDeleteContract } from "@workspace/api-client-react";
+import { getListMyContractsQueryKey, useListMyContracts, useDeleteContract } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import {
@@ -39,7 +39,7 @@ export default function ContractsList() {
     setDeletingId(id);
     try {
       await deleteContract.mutateAsync({ id });
-      await queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
+      await queryClient.invalidateQueries({ queryKey: getListMyContractsQueryKey() });
       toast({ title: "Contract deleted", description: "Removed contract and indexed chunks." });
     } catch {
       toast({

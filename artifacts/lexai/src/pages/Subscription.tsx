@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { 
   getGetMySubscriptionQueryOptions,
   getGetSubscriptionPlansQueryOptions,
+  getGetDashboardStatsQueryKey,
+  getGetMeQueryKey,
   useUpgradeSubscription,
   useCancelSubscription,
   useGetDashboardStats
@@ -37,7 +39,11 @@ export default function Subscription() {
         data: { plan: planId }
       });
       
-      queryClient.invalidateQueries({ queryKey: getGetMySubscriptionQueryOptions().queryKey });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getGetMySubscriptionQueryOptions().queryKey }),
+        queryClient.invalidateQueries({ queryKey: getGetDashboardStatsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
+      ]);
       
       toast({
         title: "Subscription Updated",
@@ -55,7 +61,11 @@ export default function Subscription() {
   const handleCancel = async () => {
     try {
       await cancelMutation.mutateAsync();
-      queryClient.invalidateQueries({ queryKey: getGetMySubscriptionQueryOptions().queryKey });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getGetMySubscriptionQueryOptions().queryKey }),
+        queryClient.invalidateQueries({ queryKey: getGetDashboardStatsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
+      ]);
       
       toast({
         title: "Subscription Cancelled",

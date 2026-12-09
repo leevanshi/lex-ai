@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import {
+  getListMyContractsQueryKey,
   useConfirmContractUpload,
   usePresignContractUpload,
   useUploadContract,
@@ -25,6 +27,7 @@ const PROCESSING_STEPS = [
 export default function ContractUpload() {
   const { user } = useUser();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   
   const presignUpload = usePresignContractUpload();
   const confirmUpload = useConfirmContractUpload();
@@ -120,6 +123,7 @@ export default function ContractUpload() {
         contractId = data.contractId;
       }
       
+      await queryClient.invalidateQueries({ queryKey: getListMyContractsQueryKey() });
       clearInterval(stepInterval);
       setStepIdx(PROCESSING_STEPS.length - 1);
       

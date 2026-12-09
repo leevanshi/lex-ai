@@ -8,15 +8,21 @@ RUN npm install -g pnpm@9
 WORKDIR /app
 
 # Copy workspace files
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json tsconfig.json ./
 COPY .npmrc ./
 
-# Copy library dependencies
+# Copy library, artifact, and script packages
 COPY lib ./lib
 COPY artifacts ./artifacts
+COPY scripts ./scripts
 
 # Install dependencies
 RUN pnpm install --frozen-lockfile
+
+ARG VITE_CLERK_PUBLISHABLE_KEY
+ARG VITE_API_BASE_URL=""
+ENV VITE_CLERK_PUBLISHABLE_KEY=${VITE_CLERK_PUBLISHABLE_KEY}
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 
 # Build the workspace
 RUN pnpm run build
@@ -28,7 +34,7 @@ FROM nginx:alpine AS runner
 COPY --from=builder /app/artifacts/lexai/dist/public /usr/share/nginx/html
 
 # Copy nginx configuration
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY artifacts/lexai/nginx.conf /etc/nginx/conf.d/default.conf
 
 # Expose port
 EXPOSE 80

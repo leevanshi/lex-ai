@@ -8,12 +8,13 @@ RUN npm install -g pnpm@9
 WORKDIR /app
 
 # Copy workspace files
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json tsconfig.json ./
 COPY .npmrc ./
 
-# Copy library dependencies
+# Copy library, artifact, and script packages
 COPY lib ./lib
 COPY artifacts ./artifacts
+COPY scripts ./scripts
 
 # Install dependencies
 RUN pnpm install --frozen-lockfile

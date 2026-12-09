@@ -105,17 +105,14 @@ export class IngestionPipeline {
       const buffer =
         activeSource.buffer ??
         Buffer.from(activeSource.text || "", "utf-8");
-      const ext = activeSource.format || "txt";
-      const mimeMap: Record<string, string> = {
-        pdf: "application/pdf",
-        html: "text/html",
-        txt: "text/plain",
-      };
+      const ext = activeSource.format === "pdf" ? "pdf" : "txt";
+      const mimeType = ext === "pdf" ? "application/pdf" : "text/plain";
       const uploaded = await uploadDocumentToS3({
         userId: 0,
         fileName: `${documentId}.${ext}`,
         fileBuffer: buffer,
-        mimeType: mimeMap[ext] || "text/plain",
+        mimeType,
+        folder: "legal-sources",
       });
       return uploaded?.key;
     } catch (err: any) {

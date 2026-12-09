@@ -27,18 +27,20 @@ export async function uploadDocumentToS3({
   fileName,
   fileBuffer,
   mimeType,
+  folder = "contracts",
 }: {
   userId: number;
   fileName: string;
   fileBuffer: Buffer;
   mimeType: string;
+  folder?: "contracts" | "tmp" | "legal-sources";
 }): Promise<{ bucket: string; key: string } | null> {
   return s3Service.uploadBuffer({
     userId,
     fileName,
     fileBuffer,
     mimeType,
-    folder: "contracts",
+    folder,
   });
 }
 

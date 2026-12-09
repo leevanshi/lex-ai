@@ -39,3 +39,25 @@ test("DemoProvider.generateAnswer returns valid JSON for contract analysis promp
   assert.equal(parsed.riskLevel, "medium");
   assert.ok(Array.isArray(parsed.riskyClauses));
 });
+
+test("DemoProvider.generateAnswer returns valid JSON for negotiation prompts", async () => {
+  const provider = new DemoProvider();
+  const res = await provider.generateAnswer({
+    systemPrompt: "Return valid JSON with a suggestions array, where each item has originalText, suggestedText, and reasoning.",
+    userPrompt: "Uncapped indemnity clause",
+  });
+  const parsed = JSON.parse(res.content);
+  assert.ok(Array.isArray(parsed.suggestions));
+  assert.equal(parsed.suggestions.length, 1);
+  assert.ok(parsed.suggestions[0].suggestedText.length > 0);
+  assert.ok(parsed.suggestions[0].reasoning.length > 0);
+});
+
+test("DemoProvider.generateAnswer preserves fallback demo phrase for legal Q&A prompts", async () => {
+  const provider = new DemoProvider();
+  const res = await provider.generateAnswer({
+    systemPrompt: "Answer the legal question based on context.",
+    userPrompt: "What is Section 73?",
+  });
+  assert.ok(res.content.toLowerCase().includes("fallback demo response"));
+});

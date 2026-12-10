@@ -1,6 +1,8 @@
 import { randomUUID } from "crypto";
 import { Router } from "express";
 import { z } from "zod";
+import { desc, eq, sql } from "drizzle-orm";
+import { db, legalDocumentsTable, legalChunksTable, ingestionJobsTable } from "@workspace/db";
 import { requireAuth } from "../lib/auth";
 import { aiService } from "../lib/ai";
 import { config } from "../lib/config";
@@ -359,6 +361,82 @@ router.post("/ingest", requireAuth, async (req, res): Promise<void> => {
   } catch (error: any) {
     logger.error({ err: error }, "Legal ingestion error");
     res.status(500).json({ error: "Failed to ingest legal document", message: error?.message || "Unknown error" });
+  }
+});
+
+router.get("/legal/sources", requireAuth, async (_req, res): Promise<void> => {
+  try {
+    const rows = await db
+      .select({
+        id: legalDocumentsTable.id,
+        title: legalDocumentsTable.title,
+        documentType: legalDocumentsTable.documentType,
+        jurisdiction: legalDocumentsTable.jurisdiction,
+        court: legalDocumentsTable.court,
+        actName: legalDocumentsTable.actName,
+        version: legalDocumentsTable.version,
+        sourceUrl: legalDocumentsTable.sourceUrl,
+        sourceName: legalDocumentsTable.sourceName,
+        language: legalDocumentsTable.language,
+        createdAt: legalDocumentsTable.createdAt,
+        chunkCount: sql<number>`count(${legalChunksTable.id})::int`,
+      })
+      .from(legalDocumentsTable)
+      .leftJoin(legalChunksTable, eq(legalChunksTable.documentId, legalDocumentsTable.id))
+      .where(eq(legalDocumentsTable.status, "active"))
+      .groupBy(legalDocumentsTable.id)
+      .orderBy(desc(legalDocumentsTable.createdAt))
+      .limit(100);
+
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        documentType: r.documentType,
+        jurisdiction: r.jurisdiction || "India",
+        court: r.court || null,
+        actName: r.actName || null,
+        version: r.version || null,
+        sourceUrl: r.sourceUrl || null,
+        sourceName: r.sourceName || null,
+        language: r.language,
+        chunkCount: Number(r.chunkCount ?? 0),
+        createdAt: r.createdAt.toISOString(),
+      }))
+    );
+  } catch (error: any) {
+    logger.error({ err: error }, "List legal sources error");
+    res.status(500).json({ error: "Failed to fetch indexed legal sources" });
+  }
+});
+
+router.get("/ingest/jobs", requireAuth, async (_req, res): Promise<void> => {
+  try {
+    const jobs = await db
+      .select()
+      .from(ingestionJobsTable)
+      .orderBy(desc(ingestionJobsTable.startedAt))
+      .limit(20);
+
+    res.json(
+      jobs.map((j) => ({
+        id: j.id,
+        documentId: j.documentId || null,
+        title: j.title,
+        documentType: j.documentType,
+        sourceUrl: j.sourceUrl || null,
+        status: j.status,
+        retryCount: j.retryCount,
+        totalChunks: j.totalChunks,
+        durationMs: j.durationMs ?? null,
+        errorReason: j.errorReason || null,
+        startedAt: j.startedAt.toISOString(),
+        completedAt: j.completedAt ? j.completedAt.toISOString() : null,
+      }))
+    );
+  } catch (error: any) {
+    logger.error({ err: error }, "List ingestion jobs error");
+    res.status(500).json({ error: "Failed to fetch ingestion jobs" });
   }
 });
 

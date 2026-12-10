@@ -25,6 +25,7 @@ import {
 } from "../lib/aws/s3Service";
 import { aiService } from "../lib/ai";
 import { embeddingService } from "../lib/ai/embeddings";
+import { citationService } from "../lib/citations";
 import { retrieveRelevantContractChunks } from "../lib/retrieval";
 import { logger } from "../lib/logger";
 import { cloudwatchService } from "../lib/aws/cloudwatchService";
@@ -691,21 +692,30 @@ router.post("/:id/query", requireAuth, async (req, res): Promise<void> => {
         answer:
           "I could not find relevant sections in this contract to answer your question reliably.",
         sources: [],
+        citations: [],
       });
       return;
     }
 
-    const answer = await aiService.ragQuery(parsed.data.question, relevantChunks);
+    const rawAnswer = await aiService.ragQuery(parsed.data.question, relevantChunks);
+    const validated = citationService.validateContractCitations(rawAnswer, relevantChunks.length);
+    const mappedSources = relevantChunks.map((c, idx) => ({
+      citationNumber: idx + 1,
+      contractTitle: contract.title,
+      pageNumber: c.metadata?.pageNumber ?? 1,
+      chunkIndex: c.metadata?.chunkIndex ?? idx,
+      excerpt: c.content.slice(0, 220),
+      relevanceScore: typeof c.score === "number" ? Number(c.score.toFixed(3)) : undefined,
+    }));
+
+    const citedSources = validated.citedNumbers
+      .map((num) => mappedSources[num - 1])
+      .filter((s): s is (typeof mappedSources)[number] => Boolean(s));
+
     res.json({
-      answer,
-      sources: relevantChunks.map((c, idx) => ({
-        citationNumber: idx + 1,
-        contractTitle: contract.title,
-        pageNumber: c.metadata?.pageNumber ?? 1,
-        chunkIndex: c.metadata?.chunkIndex ?? idx,
-        excerpt: c.content.slice(0, 220),
-        relevanceScore: typeof c.score === "number" ? Number(c.score.toFixed(3)) : undefined,
-      })),
+      answer: validated.answer,
+      sources: mappedSources,
+      citations: citedSources,
     });
   } catch (error) {
     logger.error({ err: error }, "RAG query error");
@@ -713,9 +723,67 @@ router.post("/:id/query", requireAuth, async (req, res): Promise<void> => {
   }
 });
 
+// Re-run indexing/chunking/embedding for an uploaded contract (owner only)
+router.post("/:id/reprocess", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const user = await resolveAuthenticatedUser(req, res);
+    if (!user) return;
+
+    const contractId = parsePositiveIntId(req.params.id);
+    if (!contractId) {
+      res.status(400).json({ error: "Invalid contract ID" });
+      return;
+    }
+
+    const [contract] = await db
+      .select()
+      .from(contractsTable)
+      .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
+
+    if (!contract) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    if (!contract.content || contract.content.trim().length < 20) {
+      res.status(422).json({ error: "Contract has no extractable text to reprocess." });
+      return;
+    }
+
+    await db
+      .update(contractsTable)
+      .set({ status: "processing" })
+      .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
+
+    processContract(contract.id, contract.content).catch((err) => {
+      logger.error({ contractId: contract.id, err }, "Contract reprocessing failed");
+    });
+
+    res.status(202).json({
+      contractId: contract.id,
+      status: "processing",
+    });
+  } catch (error) {
+    logger.error({ err: error }, "Reprocess contract error");
+    res.status(500).json({ error: "Failed to start contract reprocessing" });
+  }
+});
+
 // Background processing function preserving page numbers and storing both pgvector and JSON fallback
 async function processContract(contractId: number, content: string, pages: ExtractedPage[] = []) {
   try {
+    // Ensure idempotent cleanup if reprocessing a contract
+    const existingChunks = await db
+      .select({ id: contractChunksTable.id })
+      .from(contractChunksTable)
+      .where(eq(contractChunksTable.contractId, contractId));
+
+    const existingChunkIds = existingChunks.map((c) => c.id);
+    if (existingChunkIds.length > 0) {
+      await db.delete(contractEmbeddingsTable).where(inArray(contractEmbeddingsTable.chunkId, existingChunkIds));
+      await db.delete(contractChunksTable).where(eq(contractChunksTable.contractId, contractId));
+    }
+
     const chunkEntries: Array<{ text: string; pageNumber: number }> = [];
 
     if (pages.length > 0) {
@@ -732,29 +800,35 @@ async function processContract(contractId: number, content: string, pages: Extra
       }
     }
 
-    for (let i = 0; i < chunkEntries.length; i++) {
-      const entry = chunkEntries[i];
-      const [chunk] = await db
-        .insert(contractChunksTable)
-        .values({
-          contractId,
-          content: entry.text,
-          chunkIndex: i,
-          metadata: {
-            chunkSize: entry.text.length,
-            pageNumber: entry.pageNumber,
-          },
+    const EMBED_BATCH_SIZE = 5;
+    for (let start = 0; start < chunkEntries.length; start += EMBED_BATCH_SIZE) {
+      const batch = chunkEntries.slice(start, start + EMBED_BATCH_SIZE);
+      await Promise.all(
+        batch.map(async (entry, offset) => {
+          const chunkIndex = start + offset;
+          const [chunk] = await db
+            .insert(contractChunksTable)
+            .values({
+              contractId,
+              content: entry.text,
+              chunkIndex,
+              metadata: {
+                chunkSize: entry.text.length,
+                pageNumber: entry.pageNumber,
+              },
+            })
+            .returning();
+
+          const embedResult = await embeddingService.embedWithMetadata(entry.text);
+
+          await db.insert(contractEmbeddingsTable).values({
+            chunkId: chunk.id,
+            embedding: JSON.stringify(embedResult.vector),
+            embeddingVector: embedResult.vector,
+            model: embedResult.model,
+          });
         })
-        .returning();
-
-      const embedResult = await embeddingService.embedWithMetadata(entry.text);
-
-      await db.insert(contractEmbeddingsTable).values({
-        chunkId: chunk.id,
-        embedding: JSON.stringify(embedResult.vector),
-        embeddingVector: embedResult.vector,
-        model: embedResult.model,
-      });
+      );
     }
 
     await db

@@ -322,6 +322,21 @@ export interface ContractQuerySource {
 export interface RAGQueryResponse {
   answer: string;
   sources?: ContractQuerySource[];
+  citations?: ContractQuerySource[];
+}
+
+export type ContractReprocessResponseStatus = typeof ContractReprocessResponseStatus[keyof typeof ContractReprocessResponseStatus];
+
+
+export const ContractReprocessResponseStatus = {
+  processing: 'processing',
+  ready: 'ready',
+  error: 'error',
+} as const;
+
+export interface ContractReprocessResponse {
+  contractId: number;
+  status: ContractReprocessResponseStatus;
 }
 
 export type ContractAnalysisResponseRiskLevel = typeof ContractAnalysisResponseRiskLevel[keyof typeof ContractAnalysisResponseRiskLevel];
@@ -527,6 +542,46 @@ export interface IngestionJobResult {
   status: IngestionJobResultStatus;
   totalChunks: number;
   errorReason?: string;
+}
+
+export interface LegalSourceSummary {
+  id: string;
+  title: string;
+  documentType: string;
+  jurisdiction: string;
+  /** @nullable */
+  court?: string | null;
+  /** @nullable */
+  actName?: string | null;
+  /** @nullable */
+  version?: string | null;
+  /** @nullable */
+  sourceUrl?: string | null;
+  /** @nullable */
+  sourceName?: string | null;
+  language: string;
+  chunkCount: number;
+  createdAt: string;
+}
+
+export interface IngestionJobTelemetry {
+  id: string;
+  /** @nullable */
+  documentId?: string | null;
+  title: string;
+  documentType: string;
+  /** @nullable */
+  sourceUrl?: string | null;
+  status: string;
+  retryCount: number;
+  totalChunks: number;
+  /** @nullable */
+  durationMs?: number | null;
+  /** @nullable */
+  errorReason?: string | null;
+  startedAt: string;
+  /** @nullable */
+  completedAt?: string | null;
 }
 
 export type ListDocumentsParams = {

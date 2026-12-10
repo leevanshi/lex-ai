@@ -31,6 +31,7 @@ import type {
   Contract,
   ContractAnalysisResponse,
   ContractDownloadUrlResponse,
+  ContractReprocessResponse,
   ContractUploadResponse,
   DashboardStats,
   Document,
@@ -44,6 +45,8 @@ import type {
   HealthStatus,
   IngestLegalDocumentInput,
   IngestionJobResult,
+  IngestionJobTelemetry,
+  LegalSourceSummary,
   ListDocumentsParams,
   NegotiateClauseBody,
   NegotiationResponse,
@@ -2171,6 +2174,76 @@ export const useQueryContract = <TError = ErrorType<void>,
       return useMutation(getQueryContractMutationOptions(options));
     }
 
+export const getReprocessContractUrl = (id: number,) => {
+
+
+
+
+  return `/api/contracts/${id}/reprocess`
+}
+
+/**
+ * @summary Re-index contract chunks and pgvector embeddings
+ */
+export const reprocessContract = async (id: number, options?: RequestInit): Promise<ContractReprocessResponse> => {
+
+  return customFetch<ContractReprocessResponse>(getReprocessContractUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getReprocessContractMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reprocessContract>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reprocessContract>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['reprocessContract'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reprocessContract>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  reprocessContract(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReprocessContractMutationResult = NonNullable<Awaited<ReturnType<typeof reprocessContract>>>
+
+    export type ReprocessContractMutationError = ErrorType<void>
+
+    /**
+ * @summary Re-index contract chunks and pgvector embeddings
+ */
+export const useReprocessContract = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reprocessContract>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reprocessContract>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getReprocessContractMutationOptions(options));
+    }
+
 export const getGetContractAnalysisUrl = (id: number,) => {
 
 
@@ -2681,4 +2754,158 @@ export const useIngestLegalDocument = <TError = ErrorType<void | IngestionJobRes
       > => {
       return useMutation(getIngestLegalDocumentMutationOptions(options));
     }
+
+export const getListLegalSourcesUrl = () => {
+
+
+
+
+  return `/api/legal/sources`
+}
+
+/**
+ * @summary List active indexed legal documents in the pgvector knowledge base
+ */
+export const listLegalSources = async ( options?: RequestInit): Promise<LegalSourceSummary[]> => {
+
+  return customFetch<LegalSourceSummary[]>(getListLegalSourcesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListLegalSourcesQueryKey = () => {
+    return [
+    `/api/legal/sources`
+    ] as const;
+    }
+
+
+export const getListLegalSourcesQueryOptions = <TData = Awaited<ReturnType<typeof listLegalSources>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listLegalSources>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListLegalSourcesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listLegalSources>>> = ({ signal }) => listLegalSources({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listLegalSources>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListLegalSourcesQueryResult = NonNullable<Awaited<ReturnType<typeof listLegalSources>>>
+export type ListLegalSourcesQueryError = ErrorType<void>
+
+
+/**
+ * @summary List active indexed legal documents in the pgvector knowledge base
+ */
+
+export function useListLegalSources<TData = Awaited<ReturnType<typeof listLegalSources>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listLegalSources>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListLegalSourcesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getListIngestionJobsUrl = () => {
+
+
+
+
+  return `/api/ingest/jobs`
+}
+
+/**
+ * @summary List recent legal ingestion job telemetry records
+ */
+export const listIngestionJobs = async ( options?: RequestInit): Promise<IngestionJobTelemetry[]> => {
+
+  return customFetch<IngestionJobTelemetry[]>(getListIngestionJobsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListIngestionJobsQueryKey = () => {
+    return [
+    `/api/ingest/jobs`
+    ] as const;
+    }
+
+
+export const getListIngestionJobsQueryOptions = <TData = Awaited<ReturnType<typeof listIngestionJobs>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listIngestionJobs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListIngestionJobsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listIngestionJobs>>> = ({ signal }) => listIngestionJobs({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listIngestionJobs>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListIngestionJobsQueryResult = NonNullable<Awaited<ReturnType<typeof listIngestionJobs>>>
+export type ListIngestionJobsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List recent legal ingestion job telemetry records
+ */
+
+export function useListIngestionJobs<TData = Awaited<ReturnType<typeof listIngestionJobs>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listIngestionJobs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListIngestionJobsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
 

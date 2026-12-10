@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams, Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { 
   getGetContractQueryOptions,
+  getGetContractQueryKey,
   getGetContractAnalysisQueryOptions,
   getGetContractAnalysisQueryKey,
   getContractDownloadUrl,
   useQueryContract,
   useAnalyzeContract,
   useNegotiateClause,
+  useReprocessContract,
   type ContractAnalysisResponse,
   type ContractQuerySource,
 } from "@workspace/api-client-react";
@@ -68,6 +70,7 @@ export default function ContractDetail() {
   const queryContract = useQueryContract();
   const analyzeContract = useAnalyzeContract();
   const negotiateClause = useNegotiateClause();
+  const reprocessContract = useReprocessContract();
   
   const [messages, setMessages] = useState<
     { role: "user" | "ai"; content: string; sources?: ContractQuerySource[] }[]
@@ -78,12 +81,69 @@ export default function ContractDetail() {
   const [analysisOverride, setAnalysisOverride] = useState<ContractAnalysisResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [activeCitationKey, setActiveCitationKey] = useState<string | null>(null);
+  const excerptRefs = useRef<Record<string, HTMLDivElement | null>>({});
   
   const [negotiatingClauseIdx, setNegotiatingClauseIdx] = useState<number | null>(null);
   const [negotiationResult, setNegotiationResult] = useState<any>(null);
   const [copiedRevisionKey, setCopiedRevisionKey] = useState<string | null>(null);
 
   const analysis = analysisOverride ?? savedAnalysis ?? null;
+
+  const handleReprocess = async () => {
+    if (!id || reprocessContract.isPending) return;
+    try {
+      await reprocessContract.mutateAsync({ id });
+      await queryClient.invalidateQueries({ queryKey: getGetContractQueryKey(id) });
+      toast({
+        title: "Re-indexing started",
+        description: "Contract chunks and vector embeddings are being rebuilt.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Reprocessing failed",
+        description: err?.data?.error || "Could not restart contract indexing.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const renderMessageWithCitations = (
+    text: string,
+    msgIdx: number,
+    sourcesCount: number
+  ) => {
+    if (sourcesCount === 0) return text;
+    const parts = text.split(/(\[\d+\])/g);
+    return parts.map((part, partIdx) => {
+      const match = part.match(/^\[(\d+)\]$/);
+      if (match) {
+        const num = Number.parseInt(match[1], 10);
+        if (num >= 1 && num <= sourcesCount) {
+          const key = `${msgIdx}-${num}`;
+          return (
+            <button
+              key={`c-chip-${partIdx}`}
+              type="button"
+              onClick={() => {
+                setActiveCitationKey(key);
+                excerptRefs.current[key]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }}
+              className={`inline-flex items-center justify-center px-1.5 py-0.5 mx-0.5 text-[11px] font-semibold rounded transition-colors align-baseline ${
+                activeCitationKey === key
+                  ? "bg-indigo-600 text-white"
+                  : "bg-indigo-100 text-indigo-700 hover:bg-indigo-200"
+              }`}
+              title={`Jump to contract excerpt [${num}]`}
+            >
+              [{num}]
+            </button>
+          );
+        }
+      }
+      return <span key={`c-txt-${partIdx}`}>{part}</span>;
+    });
+  };
 
   const handleDownloadOriginal = async () => {
     if (!id || isDownloading) return;
@@ -216,18 +276,36 @@ export default function ContractDetail() {
             </div>
           </div>
         </div>
-        {contract.storageKey && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleDownloadOriginal}
-            disabled={isDownloading}
-            className="gap-2"
-          >
-            {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-            Download Original
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {contract.status === 'error' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleReprocess}
+              disabled={reprocessContract.isPending}
+              className="gap-2 border-red-200 text-red-700 hover:bg-red-50"
+            >
+              {reprocessContract.isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              Retry Indexing
+            </Button>
+          )}
+          {contract.storageKey && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadOriginal}
+              disabled={isDownloading}
+              className="gap-2"
+            >
+              {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              Download Original
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Workspace */}
@@ -284,30 +362,45 @@ export default function ContractDetail() {
                               ? 'bg-slate-900 text-white rounded-tr-sm' 
                               : 'bg-white border border-slate-100 text-slate-800 rounded-tl-sm'
                           }`}>
-                            <div className="whitespace-pre-wrap">{msg.content}</div>
+                            <div className="whitespace-pre-wrap">
+                              {msg.role === 'ai'
+                                ? renderMessageWithCitations(msg.content, idx, msg.sources?.length || 0)
+                                : msg.content}
+                            </div>
                             {msg.role === 'ai' && msg.sources && msg.sources.length > 0 && (
                               <div className="pt-2 border-t border-slate-100 space-y-1.5">
                                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                                   Grounded Contract Excerpts
                                 </p>
-                                {msg.sources.map((src) => (
-                                  <div
-                                    key={`${src.citationNumber}-${src.chunkIndex}`}
-                                    className="text-xs bg-slate-50 border border-slate-100 rounded-lg p-2 text-slate-600"
-                                  >
-                                    <div className="flex items-center justify-between gap-2 mb-1">
-                                      <span className="font-semibold text-indigo-700">
-                                        [{src.citationNumber}] Page {src.pageNumber}
-                                      </span>
-                                      {typeof src.relevanceScore === "number" && (
-                                        <span className="text-[11px] text-slate-400">
-                                          {Math.round(src.relevanceScore * 100)}% match
+                                {msg.sources.map((src) => {
+                                  const citeKey = `${idx}-${src.citationNumber}`;
+                                  const isHighlighted = activeCitationKey === citeKey;
+                                  return (
+                                    <div
+                                      key={`${src.citationNumber}-${src.chunkIndex}`}
+                                      ref={(el) => {
+                                        excerptRefs.current[citeKey] = el;
+                                      }}
+                                      className={`text-xs rounded-lg p-2 text-slate-600 border transition-all ${
+                                        isHighlighted
+                                          ? "bg-indigo-50/70 border-indigo-300 ring-1 ring-indigo-200"
+                                          : "bg-slate-50 border-slate-100"
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2 mb-1">
+                                        <span className="font-semibold text-indigo-700">
+                                          [{src.citationNumber}] Page {src.pageNumber}
                                         </span>
-                                      )}
+                                        {typeof src.relevanceScore === "number" && (
+                                          <span className="text-[11px] text-slate-400">
+                                            {Math.round(src.relevanceScore * 100)}% match
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="line-clamp-2">{src.excerpt}</p>
                                     </div>
-                                    <p className="line-clamp-2">{src.excerpt}</p>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
@@ -353,9 +446,19 @@ export default function ContractDetail() {
                     </p>
                   )}
                   {contract.status === 'error' && (
-                    <p className="text-xs text-red-600 mt-2 flex items-center justify-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> Contract indexing failed. Please re-upload the document.
-                    </p>
+                    <div className="text-xs text-red-600 mt-2 flex items-center justify-center gap-2">
+                      <span className="flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" /> Contract indexing failed.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleReprocess}
+                        disabled={reprocessContract.isPending}
+                        className="underline font-semibold hover:text-red-800"
+                      >
+                        {reprocessContract.isPending ? "Retrying..." : "Retry indexing"}
+                      </button>
+                    </div>
                   )}
                 </div>
               </TabsContent>

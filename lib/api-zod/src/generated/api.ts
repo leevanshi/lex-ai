@@ -441,7 +441,23 @@ export const QueryContractResponse = zod.object({
   "chunkIndex": zod.number(),
   "excerpt": zod.string(),
   "relevanceScore": zod.number().optional()
+})).optional(),
+  "citations": zod.array(zod.object({
+  "citationNumber": zod.number(),
+  "contractTitle": zod.string(),
+  "pageNumber": zod.number(),
+  "chunkIndex": zod.number(),
+  "excerpt": zod.string(),
+  "relevanceScore": zod.number().optional()
 })).optional()
+})
+
+
+/**
+ * @summary Re-index contract chunks and pgvector embeddings
+ */
+export const ReprocessContractParams = zod.object({
+  "id": zod.coerce.number()
 })
 
 
@@ -651,5 +667,45 @@ export const IngestLegalDocumentResponse = zod.object({
   "totalChunks": zod.number(),
   "errorReason": zod.string().optional()
 })
+
+
+/**
+ * @summary List active indexed legal documents in the pgvector knowledge base
+ */
+export const ListLegalSourcesResponseItem = zod.object({
+  "id": zod.string(),
+  "title": zod.string(),
+  "documentType": zod.string(),
+  "jurisdiction": zod.string(),
+  "court": zod.string().nullish(),
+  "actName": zod.string().nullish(),
+  "version": zod.string().nullish(),
+  "sourceUrl": zod.string().nullish(),
+  "sourceName": zod.string().nullish(),
+  "language": zod.string(),
+  "chunkCount": zod.number(),
+  "createdAt": zod.string()
+})
+export const ListLegalSourcesResponse = zod.array(ListLegalSourcesResponseItem)
+
+
+/**
+ * @summary List recent legal ingestion job telemetry records
+ */
+export const ListIngestionJobsResponseItem = zod.object({
+  "id": zod.string(),
+  "documentId": zod.string().nullish(),
+  "title": zod.string(),
+  "documentType": zod.string(),
+  "sourceUrl": zod.string().nullish(),
+  "status": zod.string(),
+  "retryCount": zod.number(),
+  "totalChunks": zod.number(),
+  "durationMs": zod.number().nullish(),
+  "errorReason": zod.string().nullish(),
+  "startedAt": zod.string(),
+  "completedAt": zod.string().nullish()
+})
+export const ListIngestionJobsResponse = zod.array(ListIngestionJobsResponseItem)
 
 

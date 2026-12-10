@@ -10,4 +10,5 @@ import type { ContractQuerySource } from './contractQuerySource';
 export interface RAGQueryResponse {
   answer: string;
   sources?: ContractQuerySource[];
+  citations?: ContractQuerySource[];
 }

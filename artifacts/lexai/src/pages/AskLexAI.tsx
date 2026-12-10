@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useAuth } from "@clerk/react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import {
   askLegalQuestion,
+  getListLegalSourcesQueryOptions,
   type AskLegalResponse,
   type LegalRetrievalFilters,
   type VerifiedCitation,
@@ -80,7 +82,12 @@ export default function AskLexAI() {
   const [activeCitation, setActiveCitation] = useState<number | null>(null);
   const [expandedExcerpts, setExpandedExcerpts] = useState<Record<number, boolean>>({});
   const [showFilters, setShowFilters] = useState(false);
+  const [showCorpus, setShowCorpus] = useState(false);
   const [filters, setFilters] = useState<LegalRetrievalFilters>({});
+  const { data: legalSources, isLoading: isCorpusLoading } = useQuery({
+    ...getListLegalSourcesQueryOptions(),
+    enabled: showCorpus,
+  });
   const citationRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -307,20 +314,79 @@ export default function AskLexAI() {
                     </Button>
                   ))}
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowFilters((v) => !v)}
-                  className="text-slate-600 gap-1.5"
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                  {showFilters ? "Hide Filters" : "Filter Sources"}
-                </Button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowCorpus((v) => !v)}
+                    className="text-slate-600 gap-1.5"
+                  >
+                    <BookOpenText className="w-4 h-4" />
+                    {showCorpus ? "Hide Corpus" : "Indexed Corpus"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowFilters((v) => !v)}
+                    className="text-slate-600 gap-1.5"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                    {showFilters ? "Hide Filters" : "Filter Sources"}
+                  </Button>
+                </div>
               </div>
 
+              {showCorpus && (
+                <div className="p-4 rounded-xl bg-indigo-50/40 border border-indigo-100 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-indigo-800">
+                      Indexed Indian Legal Knowledge Base
+                    </p>
+                    <span className="text-xs text-slate-500">
+                      Click an Act to filter retrieval
+                    </span>
+                  </div>
+                  {isCorpusLoading ? (
+                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading indexed statutes...
+                    </div>
+                  ) : legalSources && legalSources.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                      {legalSources.map((src) => (
+                        <button
+                          key={src.id}
+                          type="button"
+                          onClick={() => {
+                            setShowFilters(true);
+                            setFilters((f) => ({ ...f, actName: src.actName || src.title }));
+                          }}
+                          className="text-left p-2.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/30 transition-colors flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-800 truncate">{src.title}</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {src.documentType} • {src.jurisdiction}
+                              {src.court ? ` • ${src.court}` : ""}
+                            </p>
+                          </div>
+                          <Badge variant="outline" className="text-[10px] shrink-0 bg-slate-50">
+                            {src.chunkCount} chunks
+                          </Badge>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      No active documents found in the legal knowledge base yet.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {showFilters && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
                   <Input
                     placeholder="Act name (e.g. NI Act)"
                     value={filters.actName || ""}
@@ -337,6 +403,12 @@ export default function AskLexAI() {
                     placeholder="Type (act, rule, judgment)"
                     value={filters.documentType || ""}
                     onChange={(e) => setFilters((f) => ({ ...f, documentType: e.target.value }))}
+                    className="bg-white"
+                  />
+                  <Input
+                    placeholder="Court (e.g. Supreme Court)"
+                    value={filters.court || ""}
+                    onChange={(e) => setFilters((f) => ({ ...f, court: e.target.value }))}
                     className="bg-white"
                   />
                   <Input

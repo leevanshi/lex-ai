@@ -66,3 +66,18 @@ test("sanitizeSourceUrl allows only http/https", () => {
   assert.equal(sanitizeSourceUrl("javascript:alert(1)"), "");
   assert.equal(sanitizeSourceUrl("not-a-url"), "");
 });
+
+test("CitationService.validateContractCitations strips invalid citations and unverified URLs", () => {
+  const svc = new CitationService();
+  const res = svc.validateContractCitations(
+    "Liability is capped at 12 months fees [1, 7] per Page 3. Visit https://evil.example/leak.",
+    2
+  );
+
+  assert.deepEqual(res.citedNumbers, [1]);
+  assert.deepEqual(res.droppedCitationNumbers, [7]);
+  assert.equal(res.droppedUnverifiedUrls.length, 1);
+  assert.ok(res.answer.includes("[1]"));
+  assert.ok(!res.answer.includes("[7]"));
+  assert.ok(!res.answer.includes("evil.example"));
+});

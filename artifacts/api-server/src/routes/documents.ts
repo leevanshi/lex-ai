@@ -265,8 +265,15 @@ router.delete("/documents/:id", requireAuth, async (req, res): Promise<void> => 
     return;
   }
 
-  await db.delete(documentsTable)
-    .where(and(eq(documentsTable.id, id), eq(documentsTable.userId, user.id)));
+  const deleted = await db
+    .delete(documentsTable)
+    .where(and(eq(documentsTable.id, id), eq(documentsTable.userId, user.id)))
+    .returning({ id: documentsTable.id });
+
+  if (!deleted.length) {
+    res.status(404).json({ error: "Document not found" });
+    return;
+  }
 
   res.status(204).send();
 });

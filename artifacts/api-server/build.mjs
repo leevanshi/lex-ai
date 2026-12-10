@@ -17,6 +17,7 @@ async function buildAll() {
   await esbuild({
     entryPoints: [
       path.resolve(artifactDir, "src/index.ts"),
+      path.resolve(artifactDir, "src/lambda.ts"),
       path.resolve(artifactDir, "src/lib/ingestion/test-ingestion.ts"),
       path.resolve(artifactDir, "src/lib/ingestion/worker.ts"),
       path.resolve(artifactDir, "src/lib/seed-db.ts"),

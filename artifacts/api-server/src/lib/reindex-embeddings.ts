@@ -2,6 +2,8 @@ import { db, legalChunksTable } from "@workspace/db";
 import { eq, ne, or, isNull } from "drizzle-orm";
 import { embeddingService } from "./ai/embeddings";
 import { logger } from "./logger";
+import { getSchemaCapabilities } from "./schemaCapabilities";
+import { legacyLegalChunksTable } from "./legacyTables";
 
 export interface ReindexSummary {
   scanned: number;
@@ -17,23 +19,36 @@ export interface ReindexSummary {
  */
 export async function reindexStaleLegalEmbeddings(batchSize = 25): Promise<ReindexSummary> {
   const active = embeddingService.getActiveMetadata();
-  const staleChunks = await db
-    .select({
-      id: legalChunksTable.id,
-      content: legalChunksTable.content,
-      embeddingModel: legalChunksTable.embeddingModel,
-      embeddingVersion: legalChunksTable.embeddingVersion,
-      metadata: legalChunksTable.metadata,
-    })
-    .from(legalChunksTable)
-    .where(
-      or(
-        isNull(legalChunksTable.embeddingModel),
-        ne(legalChunksTable.embeddingModel, active.model),
-        isNull(legalChunksTable.embeddingVersion),
-        ne(legalChunksTable.embeddingVersion, active.version)
-      )
-    );
+  const caps = await getSchemaCapabilities();
+
+  const staleChunks = caps.legalChunksEmbeddingMeta
+    ? await db
+        .select({
+          id: legalChunksTable.id,
+          content: legalChunksTable.content,
+          metadata: legalChunksTable.metadata,
+        })
+        .from(legalChunksTable)
+        .where(
+          or(
+            isNull(legalChunksTable.embeddingModel),
+            ne(legalChunksTable.embeddingModel, active.model),
+            isNull(legalChunksTable.embeddingVersion),
+            ne(legalChunksTable.embeddingVersion, active.version)
+          )
+        )
+    : (
+        await db
+          .select({
+            id: legalChunksTable.id,
+            content: legalChunksTable.content,
+            metadata: legalChunksTable.metadata,
+          })
+          .from(legalChunksTable)
+      ).filter((row) => {
+        const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, any>;
+        return meta.embeddingModel !== active.model || meta.embeddingVersion !== active.version;
+      });
 
   let updated = 0;
   for (let i = 0; i < staleChunks.length; i += batchSize) {
@@ -44,14 +59,33 @@ export async function reindexStaleLegalEmbeddings(batchSize = 25): Promise<Reind
         const input = meta.contextHeader ? `[${meta.contextHeader}]\n${row.content}` : row.content;
         const result = await embeddingService.embedWithMetadata(input);
 
-        await db
-          .update(legalChunksTable)
-          .set({
-            embedding: result.vector,
-            embeddingModel: result.model,
-            embeddingVersion: result.version,
-          })
-          .where(eq(legalChunksTable.id, row.id));
+        if (caps.legalChunksEmbeddingMeta) {
+          await db
+            .update(legalChunksTable)
+            .set({
+              embedding: result.vector,
+              metadata: {
+                ...meta,
+                embeddingModel: result.model,
+                embeddingVersion: result.version,
+              },
+              embeddingModel: result.model,
+              embeddingVersion: result.version,
+            })
+            .where(eq(legalChunksTable.id, row.id));
+        } else {
+          await db
+            .update(legacyLegalChunksTable)
+            .set({
+              embedding: result.vector,
+              metadata: {
+                ...meta,
+                embeddingModel: result.model,
+                embeddingVersion: result.version,
+              },
+            })
+            .where(eq(legacyLegalChunksTable.id, row.id));
+        }
         updated += 1;
       })
     );

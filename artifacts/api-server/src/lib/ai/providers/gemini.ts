@@ -168,15 +168,20 @@ export class GeminiProvider implements AIProvider {
 
     try {
       const url = `${this.baseUrl}/models/${encodeURIComponent(model)}:embedContent?key=${encodeURIComponent(apiKey)}`;
+      const bodyPayload: Record<string, any> = {
+        content: {
+          parts: [{ text }],
+        },
+      };
+      if (model.startsWith("gemini-embedding-")) {
+        bodyPayload.outputDimensionality = 1536;
+      }
+
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({
-          content: {
-            parts: [{ text }],
-          },
-        }),
+        body: JSON.stringify(bodyPayload),
       });
 
       if (!response.ok) {
@@ -203,8 +208,8 @@ export class GeminiProvider implements AIProvider {
     if (status === 401 || status === 403) {
       return new AIError(AIErrorType.UNAUTHORIZED, "Gemini API authentication failed", false, undefined, requestId);
     }
-    if (status === 400) {
-      return new AIError(AIErrorType.INVALID_REQUEST, `Gemini invalid request: ${body.slice(0, 200)}`, false, undefined, requestId);
+    if (status === 400 || status === 404) {
+      return new AIError(AIErrorType.INVALID_REQUEST, `Gemini invalid request (${status}): ${body.slice(0, 200)}`, false, undefined, requestId);
     }
     return new AIError(AIErrorType.INTERNAL_ERROR, `Gemini HTTP ${status}`, true, 2000, requestId);
   }

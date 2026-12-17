@@ -31,8 +31,36 @@ import { logger } from "../lib/logger";
 import { cloudwatchService } from "../lib/aws/cloudwatchService";
 import { config } from "../lib/config";
 import { userAiQuotaGuard } from "../lib/security";
+import { getSchemaCapabilities } from "../lib/schemaCapabilities";
+import { legacyContractEmbeddingsTable, legacyContractsTable } from "../lib/legacyTables";
 
 const router: IRouter = Router();
+
+const baseContractSelection = {
+  id: contractsTable.id,
+  userId: contractsTable.userId,
+  title: contractsTable.title,
+  fileName: contractsTable.fileName,
+  fileType: contractsTable.fileType,
+  fileSize: contractsTable.fileSize,
+  content: contractsTable.content,
+  status: contractsTable.status,
+  uploadedAt: contractsTable.uploadedAt,
+  processedAt: contractsTable.processedAt,
+};
+
+function getContractSelection(includeStorageKey: boolean) {
+  return includeStorageKey
+    ? { ...baseContractSelection, storageKey: contractsTable.storageKey }
+    : baseContractSelection;
+}
+
+function serializeContract<T extends Record<string, any>>(row: T) {
+  return {
+    ...row,
+    storageKey: "storageKey" in row ? (row.storageKey ?? null) : null,
+  };
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -195,19 +223,33 @@ router.post("/confirm-upload", requireAuth, async (req, res): Promise<void> => {
       return;
     }
 
-    const [contract] = await db
-      .insert(contractsTable)
-      .values({
-        userId: user.id,
-        title: parsed.data.title || parsed.data.fileName,
-        fileName: parsed.data.fileName,
-        fileType: parsed.data.mimeType,
-        fileSize: fileBuffer.length,
-        storageKey: parsed.data.storageKey,
-        content: extracted.fullText,
-        status: "processing",
-      })
-      .returning();
+    const caps = await getSchemaCapabilities();
+    const [contract] = caps.contractsStorageKey
+      ? await db
+          .insert(contractsTable)
+          .values({
+            userId: user.id,
+            title: parsed.data.title || parsed.data.fileName,
+            fileName: parsed.data.fileName,
+            fileType: parsed.data.mimeType,
+            fileSize: fileBuffer.length,
+            storageKey: parsed.data.storageKey,
+            content: extracted.fullText,
+            status: "processing",
+          })
+          .returning(getContractSelection(true))
+      : await db
+          .insert(legacyContractsTable)
+          .values({
+            userId: user.id,
+            title: parsed.data.title || parsed.data.fileName,
+            fileName: parsed.data.fileName,
+            fileType: parsed.data.mimeType,
+            fileSize: fileBuffer.length,
+            content: extracted.fullText,
+            status: "processing",
+          })
+          .returning();
 
     processContract(contract.id, extracted.fullText, extracted.pages).catch((err) => {
       logger.error({ contractId: contract.id, err }, "Background contract processing failed");
@@ -259,19 +301,33 @@ router.post("/upload", requireAuth, upload.single("file"), async (req, res): Pro
       return;
     }
 
-    const [contract] = await db
-      .insert(contractsTable)
-      .values({
-        userId: user.id,
-        title: metaParsed.data.title || req.file.originalname,
-        fileName: req.file.originalname,
-        fileType: req.file.mimetype,
-        fileSize: req.file.size,
-        storageKey: extracted.storageKey || null,
-        content: extracted.fullText,
-        status: "processing",
-      })
-      .returning();
+    const caps = await getSchemaCapabilities();
+    const [contract] = caps.contractsStorageKey
+      ? await db
+          .insert(contractsTable)
+          .values({
+            userId: user.id,
+            title: metaParsed.data.title || req.file.originalname,
+            fileName: req.file.originalname,
+            fileType: req.file.mimetype,
+            fileSize: req.file.size,
+            storageKey: extracted.storageKey || null,
+            content: extracted.fullText,
+            status: "processing",
+          })
+          .returning(getContractSelection(true))
+      : await db
+          .insert(legacyContractsTable)
+          .values({
+            userId: user.id,
+            title: metaParsed.data.title || req.file.originalname,
+            fileName: req.file.originalname,
+            fileType: req.file.mimetype,
+            fileSize: req.file.size,
+            content: extracted.fullText,
+            status: "processing",
+          })
+          .returning();
 
     processContract(contract.id, extracted.fullText, extracted.pages).catch((err) => {
       logger.error({ contractId: contract.id, err }, "Background contract processing failed");
@@ -294,13 +350,14 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
     const user = await resolveAuthenticatedUser(req, res);
     if (!user) return;
 
+    const caps = await getSchemaCapabilities();
     const contracts = await db
-      .select()
+      .select(getContractSelection(caps.contractsStorageKey))
       .from(contractsTable)
       .where(eq(contractsTable.userId, user.id))
       .orderBy(desc(contractsTable.uploadedAt));
 
-    res.json(contracts);
+    res.json(contracts.map(serializeContract));
   } catch (error) {
     logger.error({ err: error }, "Get contracts error");
     res.status(500).json({ error: "Failed to fetch contracts" });
@@ -324,13 +381,14 @@ router.get("/user/:userId", requireAuth, async (req, res): Promise<void> => {
       return;
     }
 
+    const caps = await getSchemaCapabilities();
     const contracts = await db
-      .select()
+      .select(getContractSelection(caps.contractsStorageKey))
       .from(contractsTable)
       .where(eq(contractsTable.userId, user.id))
       .orderBy(desc(contractsTable.uploadedAt));
 
-    res.json(contracts);
+    res.json(contracts.map(serializeContract));
   } catch (error) {
     logger.error({ err: error }, "Get contracts error");
     res.status(500).json({ error: "Failed to fetch contracts" });
@@ -404,8 +462,9 @@ router.get("/:id", requireAuth, async (req, res): Promise<void> => {
       return;
     }
 
+    const caps = await getSchemaCapabilities();
     const [contract] = await db
-      .select()
+      .select(getContractSelection(caps.contractsStorageKey))
       .from(contractsTable)
       .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
@@ -414,7 +473,7 @@ router.get("/:id", requireAuth, async (req, res): Promise<void> => {
       return;
     }
 
-    res.json(contract);
+    res.json(serializeContract(contract));
   } catch (error) {
     logger.error({ err: error }, "Get contract error");
     res.status(500).json({ error: "Failed to fetch contract" });
@@ -433,8 +492,9 @@ router.get("/:id/download-url", requireAuth, async (req, res): Promise<void> => 
       return;
     }
 
+    const caps = await getSchemaCapabilities();
     const [contract] = await db
-      .select()
+      .select(getContractSelection(caps.contractsStorageKey))
       .from(contractsTable)
       .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
@@ -443,14 +503,15 @@ router.get("/:id/download-url", requireAuth, async (req, res): Promise<void> => 
       return;
     }
 
-    if (!contract.storageKey || !s3Service.isEnabled()) {
+    const storageKey = "storageKey" in contract ? (contract.storageKey as string | null) : null;
+    if (!storageKey || !s3Service.isEnabled()) {
       res.status(404).json({ error: "Original binary file is not stored in object storage." });
       return;
     }
 
     const presigned = await s3Service.createPresignedDownloadUrl({
       userId: user.id,
-      storageKey: contract.storageKey,
+      storageKey,
       downloadFileName: contract.fileName,
     });
 
@@ -473,8 +534,9 @@ router.delete("/:id", requireAuth, async (req, res): Promise<void> => {
       return;
     }
 
+    const caps = await getSchemaCapabilities();
     const [contract] = await db
-      .select()
+      .select(getContractSelection(caps.contractsStorageKey))
       .from(contractsTable)
       .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
@@ -496,9 +558,10 @@ router.delete("/:id", requireAuth, async (req, res): Promise<void> => {
     await db.delete(contractAnalysesTable).where(eq(contractAnalysesTable.contractId, contractId));
     await db.delete(contractsTable).where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
-    if (contract.storageKey && s3Service.isEnabled()) {
-      await s3Service.deleteObject(contract.storageKey).catch((err) => {
-        logger.warn({ contractId, storageKey: contract.storageKey, err }, "Failed to delete S3/R2 object");
+    const storageKey = "storageKey" in contract ? (contract.storageKey as string | null) : null;
+    if (storageKey && s3Service.isEnabled()) {
+      await s3Service.deleteObject(storageKey).catch((err) => {
+        logger.warn({ contractId, storageKey, err }, "Failed to delete S3/R2 object");
       });
     }
 
@@ -592,7 +655,7 @@ router.post("/:id/analyze", requireAuth, async (req, res): Promise<void> => {
     }
 
     const [contract] = await db
-      .select()
+      .select({ id: contractsTable.id, content: contractsTable.content })
       .from(contractsTable)
       .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
@@ -677,7 +740,7 @@ router.post("/:id/query", requireAuth, async (req, res): Promise<void> => {
     }
 
     const [contract] = await db
-      .select()
+      .select({ id: contractsTable.id, title: contractsTable.title })
       .from(contractsTable)
       .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
@@ -736,7 +799,7 @@ router.post("/:id/reprocess", requireAuth, async (req, res): Promise<void> => {
     }
 
     const [contract] = await db
-      .select()
+      .select({ id: contractsTable.id, content: contractsTable.content })
       .from(contractsTable)
       .where(and(eq(contractsTable.id, contractId), eq(contractsTable.userId, user.id)));
 
@@ -800,6 +863,7 @@ async function processContract(contractId: number, content: string, pages: Extra
       }
     }
 
+    const caps = await getSchemaCapabilities();
     const EMBED_BATCH_SIZE = 5;
     for (let start = 0; start < chunkEntries.length; start += EMBED_BATCH_SIZE) {
       const batch = chunkEntries.slice(start, start + EMBED_BATCH_SIZE);
@@ -821,12 +885,20 @@ async function processContract(contractId: number, content: string, pages: Extra
 
           const embedResult = await embeddingService.embedWithMetadata(entry.text);
 
-          await db.insert(contractEmbeddingsTable).values({
-            chunkId: chunk.id,
-            embedding: JSON.stringify(embedResult.vector),
-            embeddingVector: embedResult.vector,
-            model: embedResult.model,
-          });
+          if (caps.contractEmbeddingsVector) {
+            await db.insert(contractEmbeddingsTable).values({
+              chunkId: chunk.id,
+              embedding: JSON.stringify(embedResult.vector),
+              embeddingVector: embedResult.vector,
+              model: embedResult.model,
+            });
+          } else {
+            await db.insert(legacyContractEmbeddingsTable).values({
+              chunkId: chunk.id,
+              embedding: JSON.stringify(embedResult.vector),
+              model: embedResult.model,
+            });
+          }
         })
       );
     }

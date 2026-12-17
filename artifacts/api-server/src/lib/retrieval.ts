@@ -10,6 +10,7 @@ import { embeddingService } from "./ai/embeddings";
 import { config } from "./config";
 import { logger } from "./logger";
 import { fuseHybridCandidates, type HybridCandidateRow } from "./hybridFusion";
+import { getSchemaCapabilities } from "./schemaCapabilities";
 import type { RetrievedLegalSource } from "./legalTypes";
 
 export { fuseHybridCandidates, type HybridCandidateRow };
@@ -73,29 +74,67 @@ export class LegalRetrievalSystem {
 
     const baseConditions = this.buildConditions(filters);
 
-    // 1. Generate embedding for semantic search
-    const queryEmbedding = await embeddingService.generateEmbedding(question);
+    // 1. Generate embedding for semantic search (gracefully fall back to FTS-only if AI embedding key is unavailable)
+    let queryEmbedding: number[] | null = null;
+    try {
+      queryEmbedding = await embeddingService.generateEmbedding(question);
+    } catch (embedErr: any) {
+      logger.warn(
+        { err: embedErr?.message || String(embedErr) },
+        "Query embedding generation failed; proceeding with Postgres full-text search only"
+      );
+    }
+
+    const ftsSelectFields = {
+      chunkId: legalChunksTable.id,
+      documentId: legalDocumentsTable.id,
+      title: legalDocumentsTable.title,
+      documentType: legalDocumentsTable.documentType,
+      jurisdiction: legalDocumentsTable.jurisdiction,
+      court: legalDocumentsTable.court,
+      actName: legalDocumentsTable.actName,
+      sectionNumber: legalChunksTable.sectionNumber,
+      subsection: legalChunksTable.subsection,
+      chapter: legalChunksTable.chapter,
+      heading: legalChunksTable.heading,
+      sourceUrl: legalDocumentsTable.sourceUrl,
+      effectiveDate: legalDocumentsTable.effectiveDate,
+      version: legalDocumentsTable.version,
+      language: legalDocumentsTable.language,
+      content: legalChunksTable.content,
+      metadata: legalChunksTable.metadata,
+    };
+
+    const tsQueryExpr = sql`websearch_to_tsquery('english', ${question})`;
+    const tsVectorExpr = sql`to_tsvector('english', ${legalChunksTable.content})`;
+    const tsRankExpr = sql<number>`ts_rank_cd(${tsVectorExpr}, ${tsQueryExpr})`;
+
+    const ftsQuery = db
+      .select({
+        ...ftsSelectFields,
+        keywordScore: tsRankExpr,
+      })
+      .from(legalChunksTable)
+      .innerJoin(legalDocumentsTable, eq(legalChunksTable.documentId, legalDocumentsTable.id))
+      .where(and(...baseConditions, sql`${tsVectorExpr} @@ ${tsQueryExpr}`))
+      .orderBy(desc(tsRankExpr))
+      .limit(candidateLimit);
+
+    if (!queryEmbedding) {
+      const ftsRows = await ftsQuery;
+      return fuseHybridCandidates([], ftsRows, {
+        limit,
+        vectorWeight: 0,
+        keywordWeight: 1,
+        minScore: 0,
+      });
+    }
+
     const similarityExpr = sql<number>`1 - (${cosineDistance(legalChunksTable.embedding, queryEmbedding)})`;
 
     const vectorPromise = db
       .select({
-        chunkId: legalChunksTable.id,
-        documentId: legalDocumentsTable.id,
-        title: legalDocumentsTable.title,
-        documentType: legalDocumentsTable.documentType,
-        jurisdiction: legalDocumentsTable.jurisdiction,
-        court: legalDocumentsTable.court,
-        actName: legalDocumentsTable.actName,
-        sectionNumber: legalChunksTable.sectionNumber,
-        subsection: legalChunksTable.subsection,
-        chapter: legalChunksTable.chapter,
-        heading: legalChunksTable.heading,
-        sourceUrl: legalDocumentsTable.sourceUrl,
-        effectiveDate: legalDocumentsTable.effectiveDate,
-        version: legalDocumentsTable.version,
-        language: legalDocumentsTable.language,
-        content: legalChunksTable.content,
-        metadata: legalChunksTable.metadata,
+        ...ftsSelectFields,
         vectorScore: similarityExpr,
       })
       .from(legalChunksTable)
@@ -104,41 +143,10 @@ export class LegalRetrievalSystem {
       .orderBy(desc(similarityExpr))
       .limit(candidateLimit);
 
-    // 2. Postgres Full-Text Search (BM25-style ts_rank_cd over English tsvector)
-    const tsQueryExpr = sql`websearch_to_tsquery('english', ${question})`;
-    const tsVectorExpr = sql`to_tsvector('english', ${legalChunksTable.content})`;
-    const tsRankExpr = sql<number>`ts_rank_cd(${tsVectorExpr}, ${tsQueryExpr})`;
-
-    const ftsPromise = db
-      .select({
-        chunkId: legalChunksTable.id,
-        documentId: legalDocumentsTable.id,
-        title: legalDocumentsTable.title,
-        documentType: legalDocumentsTable.documentType,
-        jurisdiction: legalDocumentsTable.jurisdiction,
-        court: legalDocumentsTable.court,
-        actName: legalDocumentsTable.actName,
-        sectionNumber: legalChunksTable.sectionNumber,
-        subsection: legalChunksTable.subsection,
-        chapter: legalChunksTable.chapter,
-        heading: legalChunksTable.heading,
-        sourceUrl: legalDocumentsTable.sourceUrl,
-        effectiveDate: legalDocumentsTable.effectiveDate,
-        version: legalDocumentsTable.version,
-        language: legalDocumentsTable.language,
-        content: legalChunksTable.content,
-        metadata: legalChunksTable.metadata,
-        keywordScore: tsRankExpr,
-      })
-      .from(legalChunksTable)
-      .innerJoin(legalDocumentsTable, eq(legalChunksTable.documentId, legalDocumentsTable.id))
-      .where(and(...baseConditions, sql`${tsVectorExpr} @@ ${tsQueryExpr}`))
-      .orderBy(desc(tsRankExpr))
-      .limit(candidateLimit)
-      .catch((err) => {
-        logger.warn({ err: err?.message }, "Postgres FTS query failed; proceeding with vector-only candidates");
-        return [] as HybridCandidateRow[];
-      });
+    const ftsPromise = ftsQuery.catch((err) => {
+      logger.warn({ err: err?.message }, "Postgres FTS query failed; proceeding with vector-only candidates");
+      return [] as HybridCandidateRow[];
+    });
 
     const [vectorRows, ftsRows] = await Promise.all([vectorPromise, ftsPromise]);
 
@@ -178,32 +186,36 @@ export async function retrieveRelevantContractChunks(
   limit = 5
 ): Promise<Array<{ content: string; metadata?: any; score?: number }>> {
   const queryEmbedding = await embeddingService.generateEmbedding(question);
-  const similarityExpr = sql<number>`1 - (${cosineDistance(contractEmbeddingsTable.embeddingVector, queryEmbedding)})`;
+  const caps = await getSchemaCapabilities();
 
-  const vectorResults = await db
-    .select({
-      content: contractChunksTable.content,
-      metadata: contractChunksTable.metadata,
-      chunkIndex: contractChunksTable.chunkIndex,
-      score: similarityExpr,
-    })
-    .from(contractEmbeddingsTable)
-    .innerJoin(contractChunksTable, eq(contractEmbeddingsTable.chunkId, contractChunksTable.id))
-    .where(
-      and(
-        eq(contractChunksTable.contractId, contractId),
-        isNotNull(contractEmbeddingsTable.embeddingVector)
+  if (caps.contractEmbeddingsVector) {
+    const similarityExpr = sql<number>`1 - (${cosineDistance(contractEmbeddingsTable.embeddingVector, queryEmbedding)})`;
+
+    const vectorResults = await db
+      .select({
+        content: contractChunksTable.content,
+        metadata: contractChunksTable.metadata,
+        chunkIndex: contractChunksTable.chunkIndex,
+        score: similarityExpr,
+      })
+      .from(contractEmbeddingsTable)
+      .innerJoin(contractChunksTable, eq(contractEmbeddingsTable.chunkId, contractChunksTable.id))
+      .where(
+        and(
+          eq(contractChunksTable.contractId, contractId),
+          isNotNull(contractEmbeddingsTable.embeddingVector)
+        )
       )
-    )
-    .orderBy(desc(similarityExpr))
-    .limit(limit);
+      .orderBy(desc(similarityExpr))
+      .limit(limit);
 
-  if (vectorResults.length > 0) {
-    return vectorResults.map((r) => ({
-      content: r.content,
-      metadata: { ...(typeof r.metadata === "object" && r.metadata ? r.metadata : {}), chunkIndex: r.chunkIndex },
-      score: r.score,
-    }));
+    if (vectorResults.length > 0) {
+      return vectorResults.map((r) => ({
+        content: r.content,
+        metadata: { ...(typeof r.metadata === "object" && r.metadata ? r.metadata : {}), chunkIndex: r.chunkIndex },
+        score: r.score,
+      }));
+    }
   }
 
   // Fallback for legacy contract embeddings stored only in text JSON column

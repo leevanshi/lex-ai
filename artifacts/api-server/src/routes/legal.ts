@@ -15,6 +15,7 @@ import { INSUFFICIENT_EVIDENCE_RESPONSE } from "../lib/prompts";
 import type { RetrievalMetadata } from "../lib/legalTypes";
 import { logger } from "../lib/logger";
 import { userAiQuotaGuard } from "../lib/security";
+import { getSchemaCapabilities } from "../lib/schemaCapabilities";
 
 const router = Router();
 
@@ -412,6 +413,12 @@ router.get("/legal/sources", requireAuth, async (_req, res): Promise<void> => {
 
 router.get("/ingest/jobs", requireAuth, async (_req, res): Promise<void> => {
   try {
+    const caps = await getSchemaCapabilities();
+    if (!caps.ingestionJobsTable) {
+      res.json([]);
+      return;
+    }
+
     const jobs = await db
       .select()
       .from(ingestionJobsTable)

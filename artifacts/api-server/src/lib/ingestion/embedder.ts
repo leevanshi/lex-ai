@@ -3,6 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { embeddingService } from "../ai/embeddings";
 import { LegalChunk } from "./types";
 import { logger } from "../logger";
+import { getSchemaCapabilities } from "../schemaCapabilities";
 
 interface CachedEmbedding {
   vector: number[];
@@ -44,31 +45,61 @@ export class Embedder {
     if (missingHashes.length === 0) return existing;
 
     try {
-      const rows = await db
-        .select({
-          contentHash: legalChunksTable.contentHash,
-          embedding: legalChunksTable.embedding,
-          embeddingModel: legalChunksTable.embeddingModel,
-          embeddingVersion: legalChunksTable.embeddingVersion,
-        })
-        .from(legalChunksTable)
-        .where(
-          and(
-            inArray(legalChunksTable.contentHash, missingHashes),
-            eq(legalChunksTable.embeddingModel, model),
-            eq(legalChunksTable.embeddingVersion, version)
-          )
-        );
+      const caps = await getSchemaCapabilities();
+      if (caps.legalChunksEmbeddingMeta) {
+        const rows = await db
+          .select({
+            contentHash: legalChunksTable.contentHash,
+            embedding: legalChunksTable.embedding,
+            embeddingModel: legalChunksTable.embeddingModel,
+            embeddingVersion: legalChunksTable.embeddingVersion,
+          })
+          .from(legalChunksTable)
+          .where(
+            and(
+              inArray(legalChunksTable.contentHash, missingHashes),
+              eq(legalChunksTable.embeddingModel, model),
+              eq(legalChunksTable.embeddingVersion, version)
+            )
+          );
 
-      for (const row of rows) {
-        if (row.contentHash && Array.isArray(row.embedding)) {
-          const entry: CachedEmbedding = {
-            vector: row.embedding,
-            model: row.embeddingModel || model,
-            version: row.embeddingVersion || version,
-          };
-          existing.set(row.contentHash, entry);
-          Embedder.memoryCache.set(this.cacheKey(row.contentHash, entry.model, entry.version), entry);
+        for (const row of rows) {
+          if (row.contentHash && Array.isArray(row.embedding)) {
+            const entry: CachedEmbedding = {
+              vector: row.embedding,
+              model: row.embeddingModel || model,
+              version: row.embeddingVersion || version,
+            };
+            existing.set(row.contentHash, entry);
+            Embedder.memoryCache.set(this.cacheKey(row.contentHash, entry.model, entry.version), entry);
+          }
+        }
+      } else {
+        const rows = await db
+          .select({
+            contentHash: legalChunksTable.contentHash,
+            embedding: legalChunksTable.embedding,
+            metadata: legalChunksTable.metadata,
+          })
+          .from(legalChunksTable)
+          .where(inArray(legalChunksTable.contentHash, missingHashes));
+
+        for (const row of rows) {
+          const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, any>;
+          if (
+            row.contentHash &&
+            Array.isArray(row.embedding) &&
+            meta.embeddingModel === model &&
+            meta.embeddingVersion === version
+          ) {
+            const entry: CachedEmbedding = {
+              vector: row.embedding,
+              model,
+              version,
+            };
+            existing.set(row.contentHash, entry);
+            Embedder.memoryCache.set(this.cacheKey(row.contentHash, entry.model, entry.version), entry);
+          }
         }
       }
     } catch {

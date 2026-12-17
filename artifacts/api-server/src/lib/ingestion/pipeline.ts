@@ -16,6 +16,8 @@ import { LegalChunker } from "./legalChunker";
 import { Embedder } from "./embedder";
 import { isDocumentPipelineEnabled, uploadDocumentToS3 } from "../documentPipeline";
 import { logger } from "../logger";
+import { getSchemaCapabilities } from "../schemaCapabilities";
+import { legacyLegalChunksTable } from "../legacyTables";
 
 export class IngestionPipeline {
   private deduplicator: Deduplicator;
@@ -30,6 +32,8 @@ export class IngestionPipeline {
 
   private async recordJobStart(jobId: string, metadata: DocumentMetadata): Promise<void> {
     try {
+      const caps = await getSchemaCapabilities();
+      if (!caps.ingestionJobsTable) return;
       await db.insert(ingestionJobsTable).values({
         id: jobId,
         title: metadata.title,
@@ -57,6 +61,8 @@ export class IngestionPipeline {
     }
   ): Promise<void> {
     try {
+      const caps = await getSchemaCapabilities();
+      if (!caps.ingestionJobsTable) return;
       await db
         .update(ingestionJobsTable)
         .set({
@@ -213,28 +219,26 @@ export class IngestionPipeline {
       this.deduplicator.registerMemoryChecksum(checksum, documentId);
       const storageKey = await this.uploadRawToS3IfEnabled(activeSource, validMetadata, documentId);
 
-      try {
-        await db.insert(legalDocumentsTable).values({
-          id: documentId,
-          title: validMetadata.title,
-          documentType: validMetadata.documentType,
-          sourceUrl: validMetadata.sourceUrl || activeSource.url,
-          sourceName: validMetadata.sourceName,
-          jurisdiction: validMetadata.jurisdiction,
-          court: validMetadata.court,
-          legislation: validMetadata.legislation,
-          actName: validMetadata.actName,
-          version: validMetadata.version,
-          publicationDate: validMetadata.publicationDate,
-          effectiveDate: validMetadata.effectiveDate,
-          checksum,
-          storageKey,
-          language: validMetadata.language || "en",
-          status: "processing",
-        });
-      } catch (dbErr: any) {
-        logger.warn({ jobId, err: dbErr.message }, "Database write failed; persisting document in memory.");
-      }
+      const caps = await getSchemaCapabilities();
+
+      await db.insert(legalDocumentsTable).values({
+        id: documentId,
+        title: validMetadata.title,
+        documentType: validMetadata.documentType,
+        sourceUrl: validMetadata.sourceUrl || activeSource.url,
+        sourceName: validMetadata.sourceName,
+        jurisdiction: validMetadata.jurisdiction,
+        court: validMetadata.court,
+        legislation: validMetadata.legislation,
+        actName: validMetadata.actName,
+        version: validMetadata.version,
+        publicationDate: validMetadata.publicationDate,
+        effectiveDate: validMetadata.effectiveDate,
+        checksum,
+        storageKey,
+        language: validMetadata.language || "en",
+        status: "processing",
+      });
 
       // Step 6: Legal-Aware Chunking
       logger.info({ jobId, documentId }, "Performing legal-aware chunking");
@@ -266,55 +270,68 @@ export class IngestionPipeline {
       const embeddedChunks = embeddedRun.result;
 
       // Step 8: Index Chunks into pgvector table
-      const chunkRecords = embeddedChunks.map((c) => {
-        const chunkId = `chunk_${randomUUID()}`;
-        return {
-          id: chunkId,
-          documentId,
-          parentSection: c.metadata.parentSection,
-          chapter: c.metadata.chapter,
-          sectionNumber: c.metadata.sectionNumber,
-          subsection: c.metadata.subsection,
-          heading: c.metadata.heading,
-          content: c.content,
-          normalizedContent: c.normalizedContent,
-          tokenCount: c.tokenCount,
-          contentHash: c.contentHash,
+      const baseChunkRecords = embeddedChunks.map((c) => ({
+        id: `chunk_${randomUUID()}`,
+        documentId,
+        parentSection: c.metadata.parentSection,
+        chapter: c.metadata.chapter,
+        sectionNumber: c.metadata.sectionNumber,
+        subsection: c.metadata.subsection,
+        heading: c.metadata.heading,
+        content: c.content,
+        normalizedContent: c.normalizedContent,
+        tokenCount: c.tokenCount,
+        contentHash: c.contentHash,
+        embedding: c.embedding!,
+        metadata: {
+          ...(c.metadata.customData || {}),
           embeddingModel: c.embeddingModel,
           embeddingVersion: c.embeddingVersion,
-          embedding: c.embedding!,
-          metadata: c.metadata.customData || {},
-        };
-      });
+        },
+      }));
 
       try {
-        await db.insert(legalChunksTable).values(chunkRecords);
-
-        // Step 9: Seed Citations table for sections & provisions
-        const citationRecords = chunkRecords
-          .filter((c) => c.sectionNumber || c.heading)
-          .map((c) => ({
-            id: `cite_${randomUUID()}`,
-            documentId,
-            chunkId: c.id,
-            citationText: c.sectionNumber
-              ? `${validMetadata.title}, Section ${c.sectionNumber}${c.subsection ? c.subsection : ""}${c.heading ? ` (${c.heading})` : ""}`
-              : `${validMetadata.title}, ${c.heading}`,
-            sourceUrl: validMetadata.sourceUrl || activeSource.url,
+        if (caps.legalChunksEmbeddingMeta) {
+          const fullChunkRecords = baseChunkRecords.map((rec, idx) => ({
+            ...rec,
+            embeddingModel: embeddedChunks[idx].embeddingModel,
+            embeddingVersion: embeddedChunks[idx].embeddingVersion,
           }));
-
-        if (citationRecords.length > 0) {
-          await db.insert(citationsTable).values(citationRecords);
+          await db.insert(legalChunksTable).values(fullChunkRecords);
+        } else {
+          await db.insert(legacyLegalChunksTable).values(baseChunkRecords);
         }
-
-        // Step 10: Mark document status as active
+      } catch (chunkInsertErr) {
         await db
           .update(legalDocumentsTable)
-          .set({ status: "active" })
-          .where(eq(legalDocumentsTable.id, documentId));
-      } catch (dbErr: any) {
-        logger.warn({ jobId, err: dbErr.message }, "Database chunks write failed; chunks stored in memory.");
+          .set({ status: "failed" })
+          .where(eq(legalDocumentsTable.id, documentId))
+          .catch(() => {});
+        throw chunkInsertErr;
       }
+
+      // Step 9: Seed Citations table for sections & provisions
+      const citationRecords = baseChunkRecords
+        .filter((c) => c.sectionNumber || c.heading)
+        .map((c) => ({
+          id: `cite_${randomUUID()}`,
+          documentId,
+          chunkId: c.id,
+          citationText: c.sectionNumber
+            ? `${validMetadata.title}, Section ${c.sectionNumber}${c.subsection ? c.subsection : ""}${c.heading ? ` (${c.heading})` : ""}`
+            : `${validMetadata.title}, ${c.heading}`,
+          sourceUrl: validMetadata.sourceUrl || activeSource.url,
+        }));
+
+      if (citationRecords.length > 0) {
+        await db.insert(citationsTable).values(citationRecords);
+      }
+
+      // Step 10: Mark document status as active
+      await db
+        .update(legalDocumentsTable)
+        .set({ status: "active" })
+        .where(eq(legalDocumentsTable.id, documentId));
 
       await this.recordJobFinish(jobId, startedAtMs, {
         status: "completed",
@@ -324,7 +341,7 @@ export class IngestionPipeline {
       });
 
       logger.info(
-        { jobId, documentId, chunksCount: chunkRecords.length, retryCount },
+        { jobId, documentId, chunksCount: baseChunkRecords.length, retryCount },
         "Document ingestion completed successfully"
       );
 

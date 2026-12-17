@@ -16,7 +16,7 @@ const envSchema = z.object({
   // Embedding Configuration
   EMBEDDING_PROVIDER: z.enum(["gemini", "openai", "bedrock", "ollama", "demo"]).default("gemini"),
   EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
-  GEMINI_EMBEDDING_MODEL: z.string().default("text-embedding-004"),
+  GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
 
   // Frontend & CORS
   FRONTEND_URL: z.string().default("http://localhost:5173"),

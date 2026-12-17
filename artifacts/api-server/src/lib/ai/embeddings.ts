@@ -28,15 +28,57 @@ export interface EmbeddingProvider {
   healthCheck(): Promise<boolean>;
 }
 
+function assertValidEmbeddingVector(vector: number[], provider: string, reqId: string): number[] {
+  if (!Array.isArray(vector) || vector.length !== TARGET_EMBEDDING_DIMENSIONS) {
+    throw new AIError(
+      AIErrorType.INTERNAL_ERROR,
+      `${provider} returned invalid embedding dimension (${Array.isArray(vector) ? vector.length : "non-array"}, expected ${TARGET_EMBEDDING_DIMENSIONS})`,
+      false,
+      undefined,
+      reqId
+    );
+  }
+
+  let normSq = 0;
+  for (let i = 0; i < vector.length; i++) {
+    const val = vector[i];
+    if (!Number.isFinite(val)) {
+      throw new AIError(
+        AIErrorType.INTERNAL_ERROR,
+        `${provider} returned non-finite embedding value at index ${i}`,
+        false,
+        undefined,
+        reqId
+      );
+    }
+    normSq += val * val;
+  }
+
+  if (normSq === 0) {
+    throw new AIError(
+      AIErrorType.INTERNAL_ERROR,
+      `${provider} returned an all-zero embedding vector`,
+      false,
+      undefined,
+      reqId
+    );
+  }
+
+  return vector;
+}
+
 class GeminiEmbeddingProvider implements EmbeddingProvider {
   public readonly providerName = "gemini";
   public readonly modelName: string;
-  public readonly nativeDimensions = 768;
+  public readonly nativeDimensions: number;
   public readonly version = EMBEDDING_VERSION;
   private readonly baseUrl = config.GEMINI_API_BASE_URL.replace(/\/+$/, "");
 
-  constructor(modelName = config.GEMINI_EMBEDDING_MODEL || "text-embedding-004") {
+  constructor(modelName = config.GEMINI_EMBEDDING_MODEL || "gemini-embedding-001") {
     this.modelName = modelName;
+    this.nativeDimensions = modelName.startsWith("gemini-embedding-")
+      ? TARGET_EMBEDDING_DIMENSIONS
+      : 768;
   }
 
   async healthCheck(): Promise<boolean> {
@@ -52,18 +94,36 @@ class GeminiEmbeddingProvider implements EmbeddingProvider {
 
     try {
       const url = `${this.baseUrl}/models/${encodeURIComponent(this.modelName)}:embedContent?key=${encodeURIComponent(apiKey)}`;
+      const bodyPayload: Record<string, any> = {
+        content: { parts: [{ text }] },
+      };
+      if (this.modelName.startsWith("gemini-embedding-")) {
+        bodyPayload.outputDimensionality = TARGET_EMBEDDING_DIMENSIONS;
+      }
+
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({
-          content: { parts: [{ text }] },
-        }),
+        body: JSON.stringify(bodyPayload),
       });
 
       if (!response.ok) {
+        const errBody = await response.text().catch(() => "");
         if (response.status === 429) {
           throw new AIError(AIErrorType.RATE_LIMIT, "Gemini embedding rate limit exceeded", true, 5000, reqId);
+        }
+        if (response.status === 401 || response.status === 403) {
+          throw new AIError(AIErrorType.UNAUTHORIZED, "Gemini embedding authentication failed", false, undefined, reqId);
+        }
+        if (response.status === 400 || response.status === 404) {
+          throw new AIError(
+            AIErrorType.INVALID_REQUEST,
+            `Gemini embedding HTTP ${response.status} for model "${this.modelName}": ${errBody.slice(0, 200)}`,
+            false,
+            undefined,
+            reqId
+          );
         }
         throw new Error(`Gemini embedding HTTP ${response.status}`);
       }
@@ -72,7 +132,11 @@ class GeminiEmbeddingProvider implements EmbeddingProvider {
       if (!Array.isArray(data.embedding?.values)) {
         throw new Error("Gemini returned invalid embedding vector");
       }
-      return normalizeVectorDimensions(data.embedding.values);
+      return assertValidEmbeddingVector(
+        normalizeVectorDimensions(data.embedding.values),
+        "gemini",
+        reqId
+      );
     } catch (error: any) {
       if (error instanceof AIError) throw error;
       throw new AIError(
@@ -367,12 +431,26 @@ export class EmbeddingService {
   }
 
   public async embedWithMetadata(text: string): Promise<EmbeddingResult> {
+    if (this.primaryProvider.providerName === "demo") {
+      const demoVector = await this.demoProvider.embedText(text);
+      return {
+        vector: demoVector,
+        model: this.demoProvider.modelName,
+        nativeDimensions: this.demoProvider.nativeDimensions,
+        dimensions: demoVector.length,
+        version: this.demoProvider.version,
+        provider: this.demoProvider.providerName,
+      };
+    }
+
     const maxRetries = 2;
     let attempt = 0;
+    let lastError: any = null;
 
     while (attempt <= maxRetries) {
       try {
         const vector = await this.primaryProvider.embedText(text);
+        assertValidEmbeddingVector(vector, this.primaryProvider.providerName, "primary");
         return {
           vector,
           model: this.primaryProvider.modelName,
@@ -382,6 +460,7 @@ export class EmbeddingService {
           provider: this.primaryProvider.providerName,
         };
       } catch (error: any) {
+        lastError = error;
         const retryable = error instanceof AIError ? error.retryable : false;
         logger.warn(
           { provider: this.primaryProvider.providerName, attempt, err: error?.message },
@@ -399,6 +478,7 @@ export class EmbeddingService {
     if (this.fallbackProvider) {
       try {
         const vector = await this.fallbackProvider.embedText(text);
+        assertValidEmbeddingVector(vector, this.fallbackProvider.providerName, "fallback");
         return {
           vector,
           model: this.fallbackProvider.modelName,
@@ -408,19 +488,18 @@ export class EmbeddingService {
           provider: this.fallbackProvider.providerName,
         };
       } catch (fallbackErr: any) {
-        logger.warn({ err: fallbackErr?.message }, "Embedding fallback provider failed; using demo");
+        lastError = fallbackErr;
+        logger.warn({ err: fallbackErr?.message }, "Embedding fallback provider failed");
       }
     }
 
-    const demoVector = await this.demoProvider.embedText(text);
-    return {
-      vector: demoVector,
-      model: this.demoProvider.modelName,
-      nativeDimensions: this.demoProvider.nativeDimensions,
-      dimensions: demoVector.length,
-      version: this.demoProvider.version,
-      provider: this.demoProvider.providerName,
-    };
+    throw lastError instanceof Error
+      ? lastError
+      : new AIError(
+          AIErrorType.INTERNAL_ERROR,
+          `All embedding providers failed (${this.primaryProvider.providerName})`,
+          false
+        );
   }
 
   public async generateEmbedding(text: string): Promise<number[]> {

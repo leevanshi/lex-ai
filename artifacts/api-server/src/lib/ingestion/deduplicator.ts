@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { db, legalDocumentsTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 export class Deduplicator {
   private static memoryStore = new Map<string, string>();
@@ -22,7 +22,7 @@ export class Deduplicator {
       const existing = await db
         .select({ id: legalDocumentsTable.id })
         .from(legalDocumentsTable)
-        .where(eq(legalDocumentsTable.checksum, checksum))
+        .where(and(eq(legalDocumentsTable.checksum, checksum), eq(legalDocumentsTable.status, "active")))
         .limit(1);
 
       if (existing.length > 0) {

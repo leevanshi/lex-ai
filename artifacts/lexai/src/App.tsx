@@ -2,10 +2,14 @@ import { useEffect, useRef } from "react";
 import { ClerkProvider, SignIn, SignUp, Show, useClerk, useAuth } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
-import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from 'wouter';
+import { Switch, Route, useLocation, Router as WouterRouter, Redirect, Link } from 'wouter';
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
+import { ShieldCheck, Scale, Sparkles, ArrowLeft } from "lucide-react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { BrandLogo } from "@/components/lexai/BrandLogo";
+import { AiOrb } from "@/components/lexai/AiOrb";
 
 import LandingPage from "@/pages/LandingPage";
 import Dashboard from "@/pages/Dashboard";
@@ -91,25 +95,88 @@ const clerkAppearance = {
   },
 };
 
-function SignInPage() {
+function AuthShell({ children, mode }: { children: React.ReactNode; mode: "sign-in" | "sign-up" }) {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4 py-12">
-      <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-30 pointer-events-none" />
-      <div className="z-10 w-full max-w-md">
-        <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+    <div className="min-h-[100dvh] grid lg:grid-cols-2 bg-background">
+      {/* Left Brand Showcase (Desktop) */}
+      <div className="hidden lg:flex flex-col justify-between p-12 bg-slate-950 text-white relative overflow-hidden">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(99,102,241,0.22),transparent_60%),radial-gradient(ellipse_at_bottom_left,rgba(16,185,129,0.12),transparent_60%)] pointer-events-none" />
+        <div className="relative z-10 flex items-center justify-between">
+          <Link to="/">
+            <BrandLogo theme="dark" size="lg" />
+          </Link>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to overview
+          </Link>
+        </div>
+
+        <div className="relative z-10 max-w-md space-y-8 my-auto">
+          <AiOrb size="md" active />
+          <div className="space-y-4">
+            <h1 className="font-serif text-4xl font-medium tracking-tight leading-[1.15] text-white">
+              {mode === "sign-in"
+                ? "Welcome back to your legal workspace."
+                : "Legal intelligence, built for decisive teams."}
+            </h1>
+            <p className="text-slate-300 text-base leading-relaxed">
+              Draft tailored agreements, inspect contract risk with clause-level redlines, and research Indian statutes with verified citations.
+            </p>
+          </div>
+
+          <div className="space-y-3.5 pt-2 border-t border-white/10">
+            {[
+              { icon: Sparkles, text: "Citation-grounded Indian legal research & RAG" },
+              { icon: Scale, text: "Automated risk flagging & negotiation redlines" },
+              { icon: ShieldCheck, text: "Isolated user workspace secured via Clerk JWT" },
+            ].map((item, idx) => (
+              <div key={idx} className="flex items-center gap-3 text-sm text-slate-300">
+                <div className="w-7 h-7 rounded-lg bg-white/8 border border-white/10 flex items-center justify-center shrink-0">
+                  <item.icon className="w-3.5 h-3.5 text-indigo-300" />
+                </div>
+                <span>{item.text}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="relative z-10 text-xs text-slate-500">
+          &copy; {new Date().getFullYear()} LexAI. AI legal workspace — not a substitute for qualified legal counsel.
+        </div>
+      </div>
+
+      {/* Right Auth Form */}
+      <div className="flex flex-col items-center justify-center px-4 py-10 sm:px-8 relative lex-ambient-glow">
+        <div className="lg:hidden mb-8 flex items-center justify-between w-full max-w-md">
+          <Link to="/">
+            <BrandLogo size="md" />
+          </Link>
+          <Link to="/" className="text-xs font-medium text-slate-500 hover:text-slate-900">
+            Home
+          </Link>
+        </div>
+        <div className="w-full max-w-md z-10">{children}</div>
       </div>
     </div>
   );
 }
 
+function SignInPage() {
+  return (
+    <AuthShell mode="sign-in">
+      <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+    </AuthShell>
+  );
+}
+
 function SignUpPage() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4 py-12">
-      <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-30 pointer-events-none" />
-      <div className="z-10 w-full max-w-md">
-        <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
-      </div>
-    </div>
+    <AuthShell mode="sign-up">
+      <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
+    </AuthShell>
   );
 }
 
@@ -235,9 +302,11 @@ function ClerkProviderWithRoutes() {
 
 function App() {
   return (
-    <WouterRouter base={basePath}>
-      <ClerkProviderWithRoutes />
-    </WouterRouter>
+    <MotionConfig reducedMotion="user">
+      <WouterRouter base={basePath}>
+        <ClerkProviderWithRoutes />
+      </WouterRouter>
+    </MotionConfig>
   );
 }
 

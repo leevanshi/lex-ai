@@ -1,29 +1,52 @@
 import { useState } from "react";
-import { Link } from "wouter";
 import { useExplainClause } from "@workspace/api-client-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { 
-  ArrowLeft, 
-  Sparkles, 
+import {
+  Sparkles,
   BookOpenText,
   Loader2,
-  AlertTriangle
+  AlertTriangle,
+  Copy,
+  Check,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { PageHeader } from "@/components/lexai/PageHeader";
+import { MarkdownRenderer } from "@/components/lexai/MarkdownRenderer";
+import { EmptyState } from "@/components/lexai/EmptyState";
+import { AiOrb } from "@/components/lexai/AiOrb";
+
+const SAMPLE_CLAUSES = [
+  {
+    label: "Indemnification",
+    text: "The Service Provider shall indemnify, defend, and hold harmless the Client and its affiliates from and against any and all claims, damages, losses, liabilities, costs, and reasonable attorneys' fees arising out of or relating to any breach of this Agreement.",
+  },
+  {
+    label: "IP Assignment",
+    text: "All deliverables, inventions, source code, and work product conceived or reduced to practice by Contractor during the Engagement shall constitute works made for hire and are hereby irrevocably assigned to Company worldwide in perpetuity.",
+  },
+  {
+    label: "Limitation of Liability",
+    text: "In no event shall either party be liable for any indirect, incidental, consequential, special, or punitive damages, and each party's aggregate liability shall not exceed the fees paid in the preceding twelve (12) months.",
+  },
+];
 
 export default function ClauseExplainer() {
   const explainClause = useExplainClause();
   const [clause, setClause] = useState("");
+  const [explainedSource, setExplainedSource] = useState("");
   const [explanation, setExplanation] = useState("");
+  const [copied, setCopied] = useState(false);
 
   const handleExplain = async () => {
     if (!clause.trim()) return;
     setExplanation("");
+    setExplainedSource(clause.trim());
     try {
       const res = await explainClause.mutateAsync({
-        data: { clause }
+        data: { clause },
       });
       setExplanation(res.explanation);
     } catch (err) {
@@ -32,62 +55,134 @@ export default function ClauseExplainer() {
     }
   };
 
-  return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-12 animate-in fade-in duration-500">
-      <div className="flex items-center gap-4 mb-2">
-        <Link to="/dashboard">
-          <Button variant="ghost" size="icon" className="text-slate-500 hover:text-slate-900">
-            <ArrowLeft className="w-5 h-5" />
-          </Button>
-        </Link>
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Clause Explainer</h1>
-          <p className="text-slate-500">Paste complex legal text and get simple, plain-English explanations.</p>
-        </div>
-      </div>
+  const handleCopy = async () => {
+    if (!explanation) return;
+    await navigator.clipboard.writeText(explanation);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
-      <div className="grid md:grid-cols-2 gap-6">
-        <Card className="border-slate-200 shadow-sm flex flex-col">
-          <CardHeader className="bg-slate-50/50 pb-4">
-            <CardTitle className="flex items-center gap-2">
-              <BookOpenText className="w-5 h-5 text-indigo-600" />
-              Original Text
-            </CardTitle>
-            <CardDescription>Paste the legal clause you want to understand.</CardDescription>
-          </CardHeader>
-          <CardContent className="pt-4 flex-1 flex flex-col">
+  return (
+    <div className="max-w-5xl mx-auto space-y-6 pb-12">
+      <PageHeader
+        backTo="/dashboard"
+        backLabel="Dashboard"
+        eyebrow="Plain-English Legal Briefs"
+        eyebrowIcon={<BookOpenText className="w-3 h-3" />}
+        title="Clause Explainer"
+        serifTitle
+        description="Paste complex contractual language to reveal hidden obligations, rights, and practical implications in plain English."
+      />
+
+      <div className="grid lg:grid-cols-2 gap-6 items-stretch">
+        {/* Left: Legal Clause Input */}
+        <Card className="border-slate-200/90 bg-white shadow-xs flex flex-col">
+          <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-950 flex items-center gap-2">
+                <BookOpenText className="w-4 h-4 text-indigo-600" />
+                Original Legal Clause
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Paste any contract provision or select a sample below.
+              </p>
+            </div>
+            {clause && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setClause("")}
+                className="h-7 text-xs text-slate-500 gap-1"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Clear
+              </Button>
+            )}
+          </div>
+
+          <CardContent className="p-5 flex-1 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-slate-400 mr-1">Samples:</span>
+              {SAMPLE_CLAUSES.map((sample) => (
+                <button
+                  key={sample.label}
+                  type="button"
+                  onClick={() => setClause(sample.text)}
+                  className="text-xs px-2.5 py-1 rounded-full bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200/80 text-slate-600 transition-colors"
+                >
+                  {sample.label}
+                </button>
+              ))}
+            </div>
+
             <Textarea
               value={clause}
               onChange={(e) => setClause(e.target.value)}
-              placeholder="e.g., Party A shall indemnify and hold harmless Party B..."
-              className="flex-1 min-h-[300px] resize-none text-base border-slate-200 focus-visible:ring-indigo-500"
+              placeholder="e.g., Party A shall indemnify and hold harmless Party B from and against any and all claims..."
+              className="flex-1 min-h-[270px] resize-none text-sm sm:text-[15px] font-serif leading-relaxed border-slate-200 bg-slate-50/40 focus-visible:ring-indigo-500"
             />
-            <div className="mt-4 flex justify-end">
-              <Button 
-                onClick={handleExplain} 
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-xs font-mono text-slate-400">
+                {clause.length} chars
+              </span>
+              <Button
+                onClick={handleExplain}
                 disabled={!clause.trim() || explainClause.isPending}
-                className="bg-indigo-600 hover:bg-indigo-700 w-full sm:w-auto"
+                className="bg-slate-950 hover:bg-slate-800 text-white gap-2"
               >
                 {explainClause.isPending ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Analyzing...</>
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Analyzing...
+                  </>
                 ) : (
-                  <><Sparkles className="w-4 h-4 mr-2" /> Explain in Plain English</>
+                  <>
+                    <Sparkles className="w-4 h-4 text-indigo-300" />
+                    Explain in Plain English
+                  </>
                 )}
               </Button>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 shadow-sm flex flex-col overflow-hidden relative">
-          <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-400 to-teal-500" />
-          <CardHeader className="bg-slate-50/50 pb-4">
-            <CardTitle className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-emerald-600" />
-              Plain English Explanation
-            </CardTitle>
-            <CardDescription>AI-generated simplified summary.</CardDescription>
-          </CardHeader>
-          <CardContent className="pt-6 flex-1 bg-slate-50/30">
+        {/* Right: Simplified Explanation */}
+        <Card className="border-slate-200/90 bg-white shadow-xs flex flex-col overflow-hidden relative">
+          <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-teal-500 to-indigo-500" />
+          <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-950 flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                Plain-English Breakdown
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Clear distinction between original text and simplified meaning.
+              </p>
+            </div>
+            {explanation && !explainClause.isPending && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleCopy}
+                className="h-7 text-xs gap-1 bg-white"
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" /> Copy
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
+
+          <CardContent className="p-5 flex-1 flex flex-col bg-slate-50/30">
             <AnimatePresence mode="wait">
               {explainClause.isPending ? (
                 <motion.div
@@ -95,27 +190,45 @@ export default function ClauseExplainer() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="flex flex-col items-center justify-center h-full text-slate-400 space-y-4"
+                  className="flex flex-col items-center justify-center flex-1 min-h-[300px] text-slate-500 space-y-4"
                 >
-                  <div className="w-10 h-10 border-4 border-slate-200 border-t-emerald-500 rounded-full animate-spin" />
-                  <p>Translating legalese to human...</p>
+                  <AiOrb size="md" active />
+                  <p className="text-sm font-medium">
+                    Translating legal syntax into plain English...
+                  </p>
                 </motion.div>
               ) : explanation ? (
                 <motion.div
                   key="result"
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="prose prose-slate max-w-none prose-p:leading-relaxed text-[15px]"
+                  className="space-y-4 flex-1 flex flex-col justify-between"
                 >
-                  <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm">
-                    {explanation.split("\n").map((para, i) => (
-                      <p key={i} className="mb-4 last:mb-0 text-slate-800">{para}</p>
-                    ))}
+                  <div className="space-y-4">
+                    {explainedSource && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                          Original Clause
+                        </span>
+                        <p className="text-xs font-serif italic text-slate-600 line-clamp-3 leading-relaxed">
+                          &ldquo;{explainedSource}&rdquo;
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="rounded-xl border border-emerald-200/70 bg-white p-5 shadow-xs space-y-2">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-700 font-semibold">
+                        Simplified Explanation
+                      </span>
+                      <MarkdownRenderer content={explanation} />
+                    </div>
                   </div>
-                  
-                  <div className="mt-6 flex gap-3 p-4 bg-amber-50 rounded-xl border border-amber-100 text-amber-800 text-sm">
-                    <AlertTriangle className="w-5 h-5 shrink-0 text-amber-500" />
-                    <p>This explanation is AI-generated for educational purposes and does not constitute legal advice. Always consult a lawyer for critical matters.</p>
+
+                  <div className="flex gap-3 p-3.5 bg-amber-50/70 rounded-xl border border-amber-200/70 text-amber-900 text-xs">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                    <p className="leading-relaxed">
+                      This explanation is AI-generated for informational purposes and does not constitute formal legal advice.
+                    </p>
                   </div>
                 </motion.div>
               ) : (
@@ -123,10 +236,14 @@ export default function ClauseExplainer() {
                   key="empty"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  className="flex flex-col items-center justify-center h-full text-slate-400 text-center p-6"
+                  className="flex-1 flex items-center justify-center min-h-[300px]"
                 >
-                  <BookOpenText className="w-12 h-12 mb-4 opacity-20" />
-                  <p>Your plain-English explanation will appear here.</p>
+                  <EmptyState
+                    variant="analysis"
+                    title="Ready to translate legalese"
+                    description="Enter a contract clause on the left and click Explain to view a structured plain-English breakdown."
+                    className="py-6"
+                  />
                 </motion.div>
               )}
             </AnimatePresence>

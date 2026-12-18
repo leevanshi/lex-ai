@@ -12,13 +12,22 @@ import {
   Key,
   Loader2,
   CheckCircle2,
+  Settings as SettingsIcon,
 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
+import { PageHeader } from "@/components/lexai/PageHeader";
+import { cn } from "@/lib/utils";
 
 type SettingsTab = "profile" | "company" | "security";
 
@@ -61,7 +70,8 @@ export default function Settings() {
     } catch (err: any) {
       toast({
         title: "Update failed",
-        description: err?.errors?.[0]?.message || "Could not update your Clerk profile.",
+        description:
+          err?.errors?.[0]?.message || "Could not update your Clerk profile.",
         variant: "destructive",
       });
     } finally {
@@ -71,160 +81,208 @@ export default function Settings() {
 
   const handleSaveCompany = () => {
     localStorage.setItem("lexai_company_name", companyName.trim());
-    localStorage.setItem("lexai_default_jurisdiction", jurisdiction.trim() || "India");
+    localStorage.setItem(
+      "lexai_default_jurisdiction",
+      jurisdiction.trim() || "India"
+    );
     toast({
       title: "Organization defaults saved",
-      description: "Saved workspace organization preferences locally.",
+      description:
+        "New document drafts will pre-fill these organization preferences.",
     });
   };
 
-  return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-500 pb-12">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900">Settings</h1>
-        <p className="text-slate-500 mt-1">Manage your account preferences and personal information.</p>
-      </div>
+  const userInitial =
+    clerkUser?.firstName?.charAt(0)?.toUpperCase() ||
+    clerkUser?.primaryEmailAddress?.emailAddress?.charAt(0)?.toUpperCase() ||
+    "U";
 
-      <div className="grid md:grid-cols-3 gap-8">
-        <div className="flex flex-col gap-1">
-          <Button
-            variant={activeTab === "profile" ? "secondary" : "ghost"}
-            className={`justify-start font-medium ${
-              activeTab === "profile" ? "text-slate-900 bg-slate-100" : "text-slate-600 hover:text-slate-900"
-            }`}
-            onClick={() => setActiveTab("profile")}
-          >
-            <User className="w-4 h-4 mr-2" /> Profile
-          </Button>
-          <Button
-            variant={activeTab === "company" ? "secondary" : "ghost"}
-            className={`justify-start font-medium ${
-              activeTab === "company" ? "text-slate-900 bg-slate-100" : "text-slate-600 hover:text-slate-900"
-            }`}
-            onClick={() => setActiveTab("company")}
-          >
-            <Building className="w-4 h-4 mr-2" /> Company Details
-          </Button>
-          <Button
-            variant={activeTab === "security" ? "secondary" : "ghost"}
-            className={`justify-start font-medium ${
-              activeTab === "security" ? "text-slate-900 bg-slate-100" : "text-slate-600 hover:text-slate-900"
-            }`}
-            onClick={() => setActiveTab("security")}
-          >
-            <Key className="w-4 h-4 mr-2" /> Security
-          </Button>
+  const tabs: Array<{
+    id: SettingsTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: "profile", label: "Profile", icon: User },
+    { id: "company", label: "Organization", icon: Building },
+    { id: "security", label: "Security", icon: Key },
+  ];
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-8 pb-12">
+      <PageHeader
+        eyebrow="Workspace Configuration"
+        eyebrowIcon={<SettingsIcon className="w-3 h-3" />}
+        title="Settings"
+        serifTitle
+        description="Manage your identity profile, organization drafting defaults, and session security."
+      />
+
+      <div className="grid md:grid-cols-12 gap-6 items-start">
+        {/* Left Tab Rail */}
+        <div className="md:col-span-4 lg:col-span-3 flex md:flex-col gap-1.5 bg-white p-2 rounded-xl border border-slate-200/90 shadow-xs overflow-x-auto">
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap text-left",
+                  active
+                    ? "bg-indigo-50 text-indigo-700 border border-indigo-200/70"
+                    : "text-slate-600 hover:text-slate-950 hover:bg-slate-50 border border-transparent"
+                )}
+              >
+                <tab.icon
+                  className={cn(
+                    "w-4 h-4 shrink-0",
+                    active ? "text-indigo-600" : "text-slate-400"
+                  )}
+                />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="md:col-span-2 space-y-6">
+        {/* Right Tab Content */}
+        <div className="md:col-span-8 lg:col-span-9 space-y-6">
           {activeTab === "profile" && (
             <>
-              <Card className="border-slate-200 shadow-sm">
-                <CardHeader className="bg-slate-50 border-b border-slate-100">
-                  <CardTitle>Profile Information</CardTitle>
-                  <CardDescription>Personal details and contact information.</CardDescription>
+              <Card className="border-slate-200/90 bg-white shadow-xs overflow-hidden">
+                <CardHeader className="bg-slate-50/70 border-b border-slate-100">
+                  <CardTitle className="text-base font-semibold text-slate-950">
+                    Profile Information
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Personal identity and contact details synced with Clerk.
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="p-6 space-y-6">
-                  <div className="flex items-center gap-6">
-                    <div className="w-20 h-20 rounded-full bg-slate-900 text-white flex items-center justify-center text-2xl font-bold border-4 border-white shadow-sm ring-1 ring-slate-100">
-                      {clerkUser?.firstName?.charAt(0) ||
-                        clerkUser?.primaryEmailAddress?.emailAddress?.charAt(0)?.toUpperCase() ||
-                        "U"}
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-medium text-slate-900">
-                        {clerkUser?.fullName || "User"}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+                    {clerkUser?.imageUrl ? (
+                      <img
+                        src={clerkUser.imageUrl}
+                        alt={clerkUser.fullName || "User"}
+                        className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shadow-xs"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl bg-slate-950 text-white flex items-center justify-center text-xl font-semibold shadow-xs">
+                        {userInitial}
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      <h3 className="text-base font-semibold text-slate-950">
+                        {clerkUser?.fullName || "LexAI Member"}
                       </h3>
-                      <p className="text-sm text-slate-500 capitalize">
+                      <p className="text-xs text-slate-500 capitalize">
                         {dbUser?.plan || "free"} Plan Member
                       </p>
                       <Button
                         variant="outline"
                         size="sm"
-                        className="mt-2 h-8"
+                        className="mt-1.5 h-8 text-xs bg-white"
                         onClick={() => openUserProfile()}
                       >
-                        Manage Avatar & Account
+                        Manage Avatar &amp; Account
                       </Button>
                     </div>
                   </div>
 
                   <Separator className="bg-slate-100" />
 
-                  <div className="space-y-4">
-                    <div className="grid sm:grid-cols-2 gap-4 max-w-md">
-                      <div className="grid gap-2">
-                        <Label htmlFor="firstName">First Name</Label>
+                  <div className="space-y-4 max-w-lg">
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="firstName" className="text-xs">
+                          First Name
+                        </Label>
                         <Input
                           id="firstName"
                           value={firstName}
                           onChange={(e) => setFirstName(e.target.value)}
-                          className="bg-white border-slate-200"
+                          className="bg-white border-slate-200 h-9"
                         />
                       </div>
-                      <div className="grid gap-2">
-                        <Label htmlFor="lastName">Last Name</Label>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="lastName" className="text-xs">
+                          Last Name
+                        </Label>
                         <Input
                           id="lastName"
                           value={lastName}
                           onChange={(e) => setLastName(e.target.value)}
-                          className="bg-white border-slate-200"
+                          className="bg-white border-slate-200 h-9"
                         />
                       </div>
                     </div>
 
-                    <div className="grid gap-2">
-                      <Label htmlFor="email">Email Address</Label>
-                      <div className="flex gap-2 max-w-md">
-                        <div className="relative flex-1">
-                          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <Input
-                            id="email"
-                            value={clerkUser?.primaryEmailAddress?.emailAddress || ""}
-                            disabled
-                            className="pl-9 bg-slate-50 text-slate-500 border-slate-200"
-                          />
-                        </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="email" className="text-xs">
+                        Email Address
+                      </Label>
+                      <div className="relative">
+                        <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                        <Input
+                          id="email"
+                          value={
+                            clerkUser?.primaryEmailAddress?.emailAddress || ""
+                          }
+                          disabled
+                          className="pl-9 bg-slate-50 text-slate-500 border-slate-200 h-9"
+                        />
                       </div>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-[11px] text-slate-400">
                         Email addresses are managed through your Clerk authentication profile.
                       </p>
                     </div>
                   </div>
 
-                  <Button onClick={handleSaveProfile} disabled={saving} className="mt-4">
+                  <Button
+                    onClick={handleSaveProfile}
+                    disabled={saving}
+                    className="bg-slate-950 hover:bg-slate-800 text-white"
+                  >
                     {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                     Save Changes
                   </Button>
                 </CardContent>
               </Card>
 
-              <Card className="border-slate-200 shadow-sm">
-                <CardHeader className="bg-slate-50 border-b border-slate-100">
-                  <CardTitle>Account Details</CardTitle>
+              <Card className="border-slate-200/90 bg-white shadow-xs overflow-hidden">
+                <CardHeader className="bg-slate-50/70 border-b border-slate-100">
+                  <CardTitle className="text-base font-semibold text-slate-950">
+                    Account Metadata
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="p-6">
                   <dl className="divide-y divide-slate-100">
-                    <div className="py-3 flex justify-between">
-                      <dt className="text-sm font-medium text-slate-500 flex items-center gap-2">
-                        <User className="w-4 h-4" /> Account ID
+                    <div className="py-3 flex justify-between items-center gap-4">
+                      <dt className="text-xs sm:text-sm font-medium text-slate-500 flex items-center gap-2">
+                        <User className="w-4 h-4 text-slate-400" /> Account ID
                       </dt>
-                      <dd className="text-sm text-slate-900 font-mono bg-slate-50 px-2 py-0.5 rounded">
+                      <dd className="text-xs text-slate-900 font-mono bg-slate-100 px-2.5 py-1 rounded-md">
                         {dbUser?.id || "---"}
                       </dd>
                     </div>
-                    <div className="py-3 flex justify-between">
-                      <dt className="text-sm font-medium text-slate-500 flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4" /> Role
+                    <div className="py-3 flex justify-between items-center gap-4">
+                      <dt className="text-xs sm:text-sm font-medium text-slate-500 flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-slate-400" /> Role
                       </dt>
-                      <dd className="text-sm text-slate-900">Owner</dd>
+                      <dd className="text-xs sm:text-sm font-medium text-slate-900">
+                        Workspace Owner
+                      </dd>
                     </div>
-                    <div className="py-3 flex justify-between">
-                      <dt className="text-sm font-medium text-slate-500 flex items-center gap-2">
-                        <CalendarIcon className="w-4 h-4" /> Member Since
+                    <div className="py-3 flex justify-between items-center gap-4">
+                      <dt className="text-xs sm:text-sm font-medium text-slate-500 flex items-center gap-2">
+                        <CalendarIcon className="w-4 h-4 text-slate-400" />{" "}
+                        Member Since
                       </dt>
-                      <dd className="text-sm text-slate-900">
-                        {dbUser?.createdAt ? format(new Date(dbUser.createdAt), "MMMM d, yyyy") : "---"}
+                      <dd className="text-xs sm:text-sm text-slate-900">
+                        {dbUser?.createdAt
+                          ? format(new Date(dbUser.createdAt), "MMMM d, yyyy")
+                          : "---"}
                       </dd>
                     </div>
                   </dl>
@@ -234,55 +292,78 @@ export default function Settings() {
           )}
 
           {activeTab === "company" && (
-            <Card className="border-slate-200 shadow-sm">
-              <CardHeader className="bg-slate-50 border-b border-slate-100">
-                <CardTitle>Company & Drafting Defaults</CardTitle>
-                <CardDescription>Default organization context for legal drafting.</CardDescription>
+            <Card className="border-slate-200/90 bg-white shadow-xs overflow-hidden">
+              <CardHeader className="bg-slate-50/70 border-b border-slate-100">
+                <CardTitle className="text-base font-semibold text-slate-950">
+                  Organization &amp; Drafting Defaults
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Pre-fill company and jurisdiction fields when creating new legal drafts.
+                </CardDescription>
               </CardHeader>
-              <CardContent className="p-6 space-y-4">
-                <div className="grid gap-2 max-w-md">
-                  <Label htmlFor="companyName">Organization / Firm Name</Label>
+              <CardContent className="p-6 space-y-5 max-w-lg">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="companyName" className="text-xs">
+                    Organization / Firm Name
+                  </Label>
                   <Input
                     id="companyName"
                     placeholder="e.g. Acme Technologies Pvt. Ltd."
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
-                    className="bg-white border-slate-200"
+                    className="bg-white border-slate-200 h-9"
                   />
                 </div>
-                <div className="grid gap-2 max-w-md">
-                  <Label htmlFor="jurisdiction">Default Jurisdiction</Label>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="jurisdiction" className="text-xs">
+                    Default Jurisdiction
+                  </Label>
                   <Input
                     id="jurisdiction"
                     placeholder="India"
                     value={jurisdiction}
                     onChange={(e) => setJurisdiction(e.target.value)}
-                    className="bg-white border-slate-200"
+                    className="bg-white border-slate-200 h-9"
                   />
                 </div>
-                <Button onClick={handleSaveCompany}>Save Preferences</Button>
+                <Button
+                  onClick={handleSaveCompany}
+                  className="bg-slate-950 hover:bg-slate-800 text-white"
+                >
+                  Save Preferences
+                </Button>
               </CardContent>
             </Card>
           )}
 
           {activeTab === "security" && (
-            <Card className="border-slate-200 shadow-sm">
-              <CardHeader className="bg-slate-50 border-b border-slate-100">
-                <CardTitle>Security & Session Controls</CardTitle>
-                <CardDescription>Authentication, MFA, and data isolation controls.</CardDescription>
+            <Card className="border-slate-200/90 bg-white shadow-xs overflow-hidden">
+              <CardHeader className="bg-slate-50/70 border-b border-slate-100">
+                <CardTitle className="text-base font-semibold text-slate-950">
+                  Security &amp; Session Controls
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Authentication, MFA, and data isolation guarantees.
+                </CardDescription>
               </CardHeader>
-              <CardContent className="p-6 space-y-4">
-                <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm">
+              <CardContent className="p-6 space-y-5">
+                <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-emerald-950 text-sm">
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold">Clerk JWT Session Active</p>
-                    <p className="text-xs mt-1 text-emerald-800">
+                  <div className="space-y-1">
+                    <p className="font-semibold text-sm">
+                      Clerk JWT Session Active
+                    </p>
+                    <p className="text-xs text-emerald-900/85 leading-relaxed">
                       All contracts, drafts, and legal queries are scoped to your verified Clerk identity with per-user AI quota protection.
                     </p>
                   </div>
                 </div>
-                <Button variant="outline" onClick={() => openUserProfile()}>
-                  Manage Password, MFA & Active Sessions
+                <Button
+                  variant="outline"
+                  className="bg-white"
+                  onClick={() => openUserProfile()}
+                >
+                  Manage Password, MFA &amp; Active Sessions
                 </Button>
               </CardContent>
             </Card>

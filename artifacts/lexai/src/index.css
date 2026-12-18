@@ -61,97 +61,172 @@
 }
 
 :root {
-  --background: 210 20% 98%;
+  --background: 220 33% 98%;
   --foreground: 222 47% 11%;
-  
+
   --card: 0 0% 100%;
   --card-foreground: 222 47% 11%;
-  --card-border: 214 32% 91%;
-  
+  --card-border: 220 18% 90%;
+
   --popover: 0 0% 100%;
   --popover-foreground: 222 47% 11%;
-  --popover-border: 214 32% 91%;
-  
+  --popover-border: 220 18% 90%;
+
   --primary: 222 47% 11%;
   --primary-foreground: 210 40% 98%;
-  
-  --secondary: 210 40% 96.1%;
-  --secondary-foreground: 222 47% 11.2%;
-  
-  --muted: 210 40% 96.1%;
-  --muted-foreground: 215.4 16.3% 46.9%;
-  
-  --accent: 210 40% 96.1%;
-  --accent-foreground: 222 47% 11.2%;
-  
-  --destructive: 0 84.2% 60.2%;
+  --primary-border: hsl(222 47% 16%);
+
+  --secondary: 220 20% 96%;
+  --secondary-foreground: 222 47% 14%;
+  --secondary-border: hsl(220 16% 89%);
+
+  --muted: 220 20% 96%;
+  --muted-foreground: 218 14% 46%;
+  --muted-border: hsl(220 16% 90%);
+
+  --accent: 243 75% 96%;
+  --accent-foreground: 243 65% 42%;
+  --accent-border: hsl(243 60% 88%);
+
+  --destructive: 0 72% 51%;
   --destructive-foreground: 210 40% 98%;
+  --destructive-border: hsl(0 72% 45%);
 
-  --border: 214.3 31.8% 91.4%;
-  --input: 214.3 31.8% 91.4%;
-  --ring: 222 47% 11.2%;
+  --border: 220 17% 90%;
+  --input: 220 17% 88%;
+  --ring: 243 75% 59%;
+  --button-outline: hsl(220 17% 86%);
+  --badge-outline: hsl(220 17% 88%);
 
-  --sidebar: 210 20% 98%;
+  --sidebar: 0 0% 100%;
   --sidebar-foreground: 222 47% 11%;
-  --sidebar-border: 214.3 31.8% 91.4%;
-  --sidebar-primary: 222 47% 11%;
-  --sidebar-primary-foreground: 210 40% 98%;
-  --sidebar-accent: 210 40% 96.1%;
-  --sidebar-accent-foreground: 222 47% 11.2%;
-  --sidebar-ring: 222 47% 11.2%;
+  --sidebar-border: 220 17% 91%;
+  --sidebar-primary: 243 75% 59%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-primary-border: hsl(243 75% 52%);
+  --sidebar-accent: 225 40% 96%;
+  --sidebar-accent-foreground: 243 65% 45%;
+  --sidebar-accent-border: hsl(225 35% 90%);
+  --sidebar-ring: 243 75% 59%;
 
-  --radius: 0.5rem;
-  --app-font-sans: 'Inter', sans-serif;
-  --app-font-serif: Georgia, serif;
-  --app-font-mono: Menlo, monospace;
+  --radius: 0.625rem;
+  --app-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --app-font-serif: 'Newsreader', Georgia, Cambria, serif;
+  --app-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 .dark {
-  --background: 222 47% 11%;
+  --background: 222 47% 7%;
   --foreground: 210 40% 98%;
-  
-  --card: 222 47% 11%;
+
+  --card: 222 43% 10%;
   --card-foreground: 210 40% 98%;
-  --card-border: 217 33% 17%;
-  
-  --popover: 222 47% 11%;
+  --card-border: 217 30% 18%;
+
+  --popover: 222 43% 10%;
   --popover-foreground: 210 40% 98%;
-  --popover-border: 217 33% 17%;
-  
+  --popover-border: 217 30% 18%;
+
   --primary: 210 40% 98%;
   --primary-foreground: 222 47% 11%;
-  
-  --secondary: 217.2 32.6% 17.5%;
-  --secondary-foreground: 210 40% 98%;
-  
-  --muted: 217.2 32.6% 17.5%;
-  --muted-foreground: 215 20.2% 65.1%;
-  
-  --accent: 217.2 32.6% 17.5%;
-  --accent-foreground: 210 40% 98%;
-  
-  --destructive: 0 62.8% 30.6%;
-  --destructive-foreground: 210 40% 98%;
+  --primary-border: hsl(210 30% 88%);
 
-  --border: 217.2 32.6% 17.5%;
-  --input: 217.2 32.6% 17.5%;
-  --ring: 212.7 26.8% 83.9%;
-  
-  --sidebar: 222 47% 11%;
+  --secondary: 217 32% 16%;
+  --secondary-foreground: 210 40% 98%;
+  --secondary-border: hsl(217 28% 22%);
+
+  --muted: 217 32% 16%;
+  --muted-foreground: 215 20% 65%;
+  --muted-border: hsl(217 28% 22%);
+
+  --accent: 243 45% 20%;
+  --accent-foreground: 243 90% 86%;
+  --accent-border: hsl(243 45% 28%);
+
+  --destructive: 0 62.8% 38%;
+  --destructive-foreground: 210 40% 98%;
+  --destructive-border: hsl(0 62.8% 30%);
+
+  --border: 217 30% 18%;
+  --input: 217 30% 20%;
+  --ring: 243 75% 65%;
+  --button-outline: hsl(217 30% 24%);
+  --badge-outline: hsl(217 30% 24%);
+
+  --sidebar: 222 45% 9%;
   --sidebar-foreground: 210 40% 98%;
-  --sidebar-border: 217.2 32.6% 17.5%;
-  --sidebar-primary: 210 40% 98%;
-  --sidebar-primary-foreground: 222 47% 11%;
-  --sidebar-accent: 217.2 32.6% 17.5%;
+  --sidebar-border: 217 30% 17%;
+  --sidebar-primary: 243 75% 62%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-primary-border: hsl(243 75% 55%);
+  --sidebar-accent: 217 32% 16%;
   --sidebar-accent-foreground: 210 40% 98%;
-  --sidebar-ring: 212.7 26.8% 83.9%;
+  --sidebar-accent-border: hsl(217 30% 22%);
+  --sidebar-ring: 243 75% 65%;
 }
 
 @layer base {
   * {
     @apply border-border;
   }
+  html {
+    scroll-behavior: smooth;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
   body {
-    @apply font-sans antialiased bg-background text-foreground;
+    @apply font-sans antialiased bg-background text-foreground selection:bg-indigo-500/15 selection:text-indigo-900;
+  }
+}
+
+/* LexAI editorial & surface utilities */
+.lex-surface {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 4px 16px -4px rgba(15, 23, 42, 0.04);
+}
+
+.lex-surface-elevated {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.04),
+    0 10px 30px -10px rgba(15, 23, 42, 0.08);
+}
+
+.lex-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.lex-ambient-glow {
+  background:
+    radial-gradient(ellipse 65% 45% at 50% -10%, rgba(79, 70, 229, 0.08), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 85% 15%, rgba(16, 185, 129, 0.04), transparent 70%);
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  aside,
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+  main {
+    overflow: visible !important;
+  }
+  body {
+    background: #ffffff !important;
   }
 }

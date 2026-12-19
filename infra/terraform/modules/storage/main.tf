@@ -36,7 +36,7 @@ resource "aws_s3_bucket_cors_configuration" "legal_docs" {
   cors_rule {
     allowed_headers = ["*"]
     allowed_methods = ["PUT", "GET", "HEAD"]
-    allowed_origins = [var.frontend_url]
+    allowed_origins = var.allowed_origins
     expose_headers  = ["ETag"]
     max_age_seconds = 3000
   }

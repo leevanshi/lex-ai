@@ -11,6 +11,7 @@ export interface ApiGatewayV2Event {
   cookies?: string[];
   headers?: Record<string, string | undefined>;
   requestContext?: {
+    domainName?: string;
     http?: {
       method?: string;
       path?: string;
@@ -20,6 +21,11 @@ export interface ApiGatewayV2Event {
   };
   body?: string;
   isBase64Encoded?: boolean;
+}
+
+export interface LambdaContextLike {
+  callbackWaitsForEmptyEventLoop?: boolean;
+  awsRequestId?: string;
 }
 
 export interface ApiGatewayV2Result {
@@ -33,6 +39,9 @@ export interface ApiGatewayV2Result {
 const BINARY_CONTENT_PREFIXES = [
   "application/pdf",
   "application/octet-stream",
+  "application/vnd.openxmlformats-officedocument",
+  "application/msword",
+  "application/zip",
   "image/",
   "audio/",
   "video/",
@@ -65,6 +74,15 @@ export async function invokeExpressWithApiGatewayV2(
   }
   if (Array.isArray(event.cookies) && event.cookies.length > 0 && !normalizedHeaders.cookie) {
     normalizedHeaders.cookie = event.cookies.join("; ");
+  }
+  if (!normalizedHeaders.host && event.requestContext?.domainName) {
+    normalizedHeaders.host = event.requestContext.domainName;
+  }
+  if (!normalizedHeaders["x-forwarded-proto"]) {
+    normalizedHeaders["x-forwarded-proto"] = "https";
+  }
+  if (!normalizedHeaders["x-forwarded-for"] && event.requestContext?.http?.sourceIp) {
+    normalizedHeaders["x-forwarded-for"] = event.requestContext.http.sourceIp;
   }
 
   const bodyBuffer = event.body
@@ -112,6 +130,7 @@ export async function invokeExpressWithApiGatewayV2(
     resStream.setHeader = (name: string, value: string | number | string[]) => {
       const lower = name.toLowerCase();
       if (lower === "set-cookie") {
+        setCookies.length = 0;
         const list = Array.isArray(value) ? value.map(String) : [String(value)];
         setCookies.push(...list);
       } else {
@@ -120,17 +139,48 @@ export async function invokeExpressWithApiGatewayV2(
       return resStream;
     };
 
+    resStream.appendHeader = (name: string, value: string | number | string[]) => {
+      const lower = name.toLowerCase();
+      const list = Array.isArray(value) ? value.map(String) : [String(value)];
+      if (lower === "set-cookie") {
+        setCookies.push(...list);
+      } else {
+        const existing = responseHeaders[lower];
+        responseHeaders[lower] = existing ? `${existing}, ${list.join(", ")}` : list.join(", ");
+      }
+      return resStream;
+    };
+
     resStream.getHeader = (name: string) => {
       const lower = name.toLowerCase();
-      if (lower === "set-cookie") return setCookies;
+      if (lower === "set-cookie") return setCookies.length > 0 ? [...setCookies] : undefined;
       return responseHeaders[lower];
     };
 
-    resStream.getHeaders = () => ({ ...responseHeaders });
-    resStream.hasHeader = (name: string) => name.toLowerCase() in responseHeaders;
-    resStream.removeHeader = (name: string) => {
-      delete responseHeaders[name.toLowerCase()];
+    resStream.getHeaderNames = () => {
+      const names = Object.keys(responseHeaders);
+      if (setCookies.length > 0) names.push("set-cookie");
+      return names;
     };
+
+    resStream.getHeaders = () => ({
+      ...responseHeaders,
+      ...(setCookies.length > 0 ? { "set-cookie": [...setCookies] } : {}),
+    });
+    resStream.hasHeader = (name: string) => {
+      const lower = name.toLowerCase();
+      return lower === "set-cookie" ? setCookies.length > 0 : lower in responseHeaders;
+    };
+    resStream.removeHeader = (name: string) => {
+      const lower = name.toLowerCase();
+      if (lower === "set-cookie") {
+        setCookies.length = 0;
+      } else {
+        delete responseHeaders[lower];
+      }
+    };
+    resStream.req = reqStream;
+    reqStream.res = resStream;
     resStream.writeHead = (
       statusCode: number,
       reasonOrHeaders?: string | Record<string, string | string[]>,
@@ -166,6 +216,7 @@ export async function invokeExpressWithApiGatewayV2(
       resStream.finished = true;
       resStream.writableEnded = true;
       resStream.emit("finish");
+      resStream.emit("close");
 
       const fullBuffer = Buffer.concat(chunks);
       const isBase64Encoded = isBinaryContentType(responseHeaders["content-type"]);
@@ -213,7 +264,14 @@ async function getInitializedApp(): Promise<Express> {
 /**
  * AWS Lambda API Gateway HTTP API v2 handler (`dist/lambda.mjs#handler`).
  */
-export async function handler(event: ApiGatewayV2Event): Promise<ApiGatewayV2Result> {
+export async function handler(
+  event: ApiGatewayV2Event,
+  context?: LambdaContextLike
+): Promise<ApiGatewayV2Result> {
+  if (context) {
+    // Allow warm Lambda invocations to return immediately with an idle pg.Pool socket open.
+    context.callbackWaitsForEmptyEventLoop = false;
+  }
   const app = await getInitializedApp();
   return invokeExpressWithApiGatewayV2(app, event);
 }

@@ -2,6 +2,7 @@
 
 # compiled output
 dist
+dist-aws
 tmp
 out-tsc
 *.tsbuildinfo

@@ -1,32 +1,32 @@
 # Lex-AI Terraform Infrastructure (`infra/terraform/`)
 
-Modular Terraform configuration prepared for **optional** AWS migration (`ap-south-1`, Mumbai).
+Modular Terraform configuration for deploying **Lex-AI** serverlessly on **AWS (`ap-south-1`, Mumbai)** — optimised to stretch AWS Free Tier & credits with zero always-on compute.
 
-## Cost-Protection Safety Default
+## Safety Default vs AWS Credits Deploy
 
-By default, `enable_aws_resources = false` and `enable_bedrock_iam = false` in `variables.tf` and `terraform.tfvars.example`.
-While `enable_aws_resources = false`:
-- **0 AWS resources are created**.
-- Lex-AI runs at **₹0/month** on **Vercel Hobby + Render Free + Neon Free PostgreSQL + Gemini/Groq Free Tier**.
+- `variables.tf` keeps `enable_aws_resources = false` by default so accidental plans create **0 AWS resources**.
+- To deploy on AWS credits, copy `terraform.tfvars.aws-credits.example` → `terraform.tfvars` (which sets `enable_aws_resources = true`, `enable_serverless_app = true`, `enable_bedrock_iam = false`, and `enable_budget_alarm = true`).
 
 ## Directory Layout
 
-- `providers.tf` — Terraform & AWS provider configuration (`ap-south-1`)
-- `variables.tf` — Environment, safety toggles, S3/Bedrock/CloudWatch variables
-- `main.tf` — Conditional module orchestration (`storage`, `iam_observability`)
-- `outputs.tf` — Bucket, IAM role, and CloudWatch log group outputs
-- `terraform.tfvars.example` — Sample variable configuration
-- `modules/storage/` — Private encrypted S3 bucket, public access block, CORS, 7-day lifecycle cleanup
-- `modules/iam_observability/` — Least-privilege IAM role, CloudWatch log group, optional AWS Budget alert
+- `providers.tf` — Terraform & AWS provider (`ap-south-1`)
+- `variables.tf` — Feature flags, provider config, throttling, budget guard
+- `main.tf` — Module orchestration (`storage`, `iam_observability`, `api`, `frontend`, optional `ingestion`)
+- `outputs.tf` — `app_url`, `api_endpoint`, buckets, CloudFront ID, IAM role, log group, SQS URLs
+- `terraform.tfvars.aws-credits.example` — Recommended serverless AWS credits config (Neon Free + Gemini Free)
+- `modules/storage/` — Private encrypted S3 bucket for uploaded legal docs + CORS + lifecycle rules
+- `modules/iam_observability/` — Least-privilege IAM role (Logs, SSM SecureString, S3, optional Bedrock), `/aws/lambda/...` log group (7-day retention), AWS Budgets alert
+- `modules/api/` — API Gateway HTTP API v2 (throttled) + `lex-ai-prod-api` Lambda (`lambda.handler`)
+- `modules/frontend/` — Private S3 SPA bucket + CloudFront OAC + SPA viewer-request rewrite + `/api/*` & `/health` same-origin proxy
+- `modules/ingestion/` — Optional S3 → SQS (+ DLQ) → Worker Lambda (`enable_async_ingestion = true`)
 
-## Commands (Do Not Apply Without Approval)
+## Quick Deploy
 
-```bash
-cd infra/terraform
-cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform validate
-terraform plan
+See [`../../AWS_CREDITS_DEPLOY.md`](../../AWS_CREDITS_DEPLOY.md) for the complete step-by-step guide, or run:
+
+```powershell
+pnpm run build:aws
+Copy-Item infra/terraform/terraform.tfvars.aws-credits.example infra/terraform/terraform.tfvars
+# Edit infra/terraform/terraform.tfvars with unique S3 bucket names & budget email
+./scripts/deploy-aws.ps1
 ```
-
-Only run `terraform apply` after reviewing `terraform plan`, verifying AWS Free Tier / billing limits, and configuring a budget alarm.

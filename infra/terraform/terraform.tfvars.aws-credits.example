@@ -1,0 +1,39 @@
+# Copy to infra/terraform/terraform.tfvars (gitignored — never commit real emails/bucket names)
+# Pre-configured for lowest AWS credit burn:
+#   S3 (private SPA + docs) + CloudFront (single HTTPS domain) + API Gateway HTTP API + Lambda
+#   + Neon Free PostgreSQL (pgvector) + Google Gemini / Groq API
+#   Region: ap-south-1 (Mumbai)
+
+project_name = "lex-ai"
+environment  = "prod"
+aws_region   = "ap-south-1"
+
+enable_aws_resources   = true
+enable_serverless_app  = true
+enable_async_ingestion = false # Set true to add S3 -> SQS/DLQ -> Worker Lambda
+enable_bedrock_iam     = false # Keep false while using Gemini/Groq to save credits
+
+# IMPORTANT: S3 bucket names must be globally unique across all AWS accounts!
+s3_bucket_name       = "lex-ai-docs-prod-replace-with-unique-id"
+frontend_bucket_name = "lex-ai-spa-prod-replace-with-unique-id"
+
+# Updated automatically by scripts/deploy-aws.ps1 with the live CloudFront URL
+frontend_url = "http://localhost:5173"
+
+storage_provider       = "s3"
+ai_provider            = "gemini"
+gemini_model           = "gemini-2.5-flash"
+embedding_provider     = "gemini"
+gemini_embedding_model = "gemini-embedding-001"
+reranker_provider      = "lexical"
+
+ssm_param_prefix        = "/lex-ai/prod"
+ssm_extension_layer_arn = "arn:aws:lambda:ap-south-1:176022468876:layer:AWS-Parameters-and-Secrets-Lambda-Extension:169"
+
+log_retention_days       = 7
+api_throttle_rate_limit  = 25
+api_throttle_burst_limit = 50
+
+enable_budget_alarm = true
+monthly_budget_usd  = "10"
+budget_alert_emails = ["you@example.com"]

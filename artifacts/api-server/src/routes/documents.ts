@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { db, usersTable, documentsTable, aiDraftsTable } from "@workspace/db";
 import { eq, desc, and, sql } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { ensureAuthenticatedDbUser, requireAuth } from "../lib/auth";
 import { CreateDocumentBody, UpdateDocumentBody, ListDocumentsQueryParams } from "@workspace/api-zod";
 import { DOCUMENT_TYPES, PLAN_LIMITS } from "../lib/document-templates";
 import { aiService } from "../lib/ai";
@@ -12,24 +12,7 @@ import { userAiQuotaGuard } from "../lib/security";
 const router = Router();
 
 async function resolveAuthenticatedUser(req: Request, res: Response) {
-  const clerkUserId = (req as any).clerkUserId as string | undefined;
-  if (!clerkUserId) {
-    res.status(401).json({ error: "Unauthorized" });
-    return null;
-  }
-
-  const user = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.clerkId, clerkUserId))
-    .limit(1);
-
-  if (!user.length) {
-    res.status(401).json({ error: "User not found" });
-    return null;
-  }
-
-  return user[0];
+  return ensureAuthenticatedDbUser(req, res);
 }
 
 function serializeDocument(d: typeof documentsTable.$inferSelect) {

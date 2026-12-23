@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db, usersTable, subscriptionsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { ensureAuthenticatedDbUser, requireAuth } from "../lib/auth";
 import { UpgradeSubscriptionBody } from "@workspace/api-zod";
 
 const router = Router();
@@ -54,20 +54,15 @@ router.get("/subscriptions/plans", async (_req, res): Promise<void> => {
 });
 
 router.get("/users/me/subscription", requireAuth, async (req, res): Promise<void> => {
-  const clerkUserId = (req as any).clerkUserId as string;
+  const user = await ensureAuthenticatedDbUser(req, res);
+  if (!user) return;
 
-  const user = await db.select().from(usersTable).where(eq(usersTable.clerkId, clerkUserId)).limit(1);
-  if (!user.length) {
-    res.status(401).json({ error: "User not found" });
-    return;
-  }
-
-  const sub = await db.select().from(subscriptionsTable).where(eq(subscriptionsTable.userId, user[0].id)).limit(1);
+  const sub = await db.select().from(subscriptionsTable).where(eq(subscriptionsTable.userId, user.id)).limit(1);
 
   if (!sub.length) {
     const newSub = await db.insert(subscriptionsTable).values({
-      userId: user[0].id,
-      plan: user[0].plan,
+      userId: user.id,
+      plan: user.plan,
       status: "active",
     }).returning();
     res.json({
@@ -99,12 +94,9 @@ router.post("/subscriptions/upgrade", requireAuth, async (req, res): Promise<voi
     return;
   }
 
-  const clerkUserId = (req as any).clerkUserId as string;
-  const user = await db.select().from(usersTable).where(eq(usersTable.clerkId, clerkUserId)).limit(1);
-  if (!user.length) {
-    res.status(401).json({ error: "User not found" });
-    return;
-  }
+  const user = await ensureAuthenticatedDbUser(req, res);
+  if (!user) return;
+  const clerkUserId = user.clerkId;
 
   const { plan } = parsed.data;
   const periodEnd = new Date();
@@ -112,17 +104,17 @@ router.post("/subscriptions/upgrade", requireAuth, async (req, res): Promise<voi
 
   await db.update(usersTable).set({ plan }).where(eq(usersTable.clerkId, clerkUserId));
 
-  const sub = await db.select().from(subscriptionsTable).where(eq(subscriptionsTable.userId, user[0].id)).limit(1);
+  const sub = await db.select().from(subscriptionsTable).where(eq(subscriptionsTable.userId, user.id)).limit(1);
 
   let updated;
   if (sub.length) {
     updated = await db.update(subscriptionsTable)
       .set({ plan, status: "active", currentPeriodEnd: periodEnd, cancelAtPeriodEnd: false })
-      .where(eq(subscriptionsTable.userId, user[0].id))
+      .where(eq(subscriptionsTable.userId, user.id))
       .returning();
   } else {
     updated = await db.insert(subscriptionsTable).values({
-      userId: user[0].id,
+      userId: user.id,
       plan,
       status: "active",
       currentPeriodEnd: periodEnd,
@@ -142,16 +134,13 @@ router.post("/subscriptions/upgrade", requireAuth, async (req, res): Promise<voi
 });
 
 router.post("/subscriptions/cancel", requireAuth, async (req, res): Promise<void> => {
-  const clerkUserId = (req as any).clerkUserId as string;
-  const user = await db.select().from(usersTable).where(eq(usersTable.clerkId, clerkUserId)).limit(1);
-  if (!user.length) {
-    res.status(401).json({ error: "User not found" });
-    return;
-  }
+  const user = await ensureAuthenticatedDbUser(req, res);
+  if (!user) return;
+  const clerkUserId = user.clerkId;
 
   const updated = await db.update(subscriptionsTable)
     .set({ cancelAtPeriodEnd: true, status: "cancelled" })
-    .where(eq(subscriptionsTable.userId, user[0].id))
+    .where(eq(subscriptionsTable.userId, user.id))
     .returning();
 
   if (!updated.length) {

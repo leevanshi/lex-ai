@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useClerk, useUser } from "@clerk/react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  getGetMeQueryOptions,
   getGetMySubscriptionQueryOptions,
   useGetDashboardStats,
 } from "@workspace/api-client-react";
@@ -156,6 +157,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
   });
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  useQuery(getGetMeQueryOptions());
   const { data: subscription } = useQuery(getGetMySubscriptionQueryOptions());
   const { data: stats } = useGetDashboardStats();
 

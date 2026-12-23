@@ -208,7 +208,7 @@ router.post("/ask", requireAuth, async (req, res): Promise<void> => {
       res.status(429).json({ error: "AI quota exceeded or rate limit reached. Please try again later." });
       return;
     }
-    res.status(500).json({ error: "Failed to answer legal question", message: error?.message || "Unknown error" });
+    res.status(500).json({ error: "Failed to answer legal question" });
   }
 });
 
@@ -334,7 +334,7 @@ router.post("/ask/stream", requireAuth, async (req, res): Promise<void> => {
     res.end();
   } catch (error: any) {
     logger.error({ err: error, requestId }, "Legal ask stream error");
-    sendEvent("error", { error: error?.message || "Failed to stream legal response" });
+    sendEvent("error", { error: "Failed to stream legal response. Please try again." });
     res.end();
   }
 });
@@ -361,7 +361,7 @@ router.post("/ingest", requireAuth, async (req, res): Promise<void> => {
     res.status(result.status === "SKIPPED" ? 200 : 201).json(result);
   } catch (error: any) {
     logger.error({ err: error }, "Legal ingestion error");
-    res.status(500).json({ error: "Failed to ingest legal document", message: error?.message || "Unknown error" });
+    res.status(500).json({ error: "Failed to ingest legal document" });
   }
 });
 

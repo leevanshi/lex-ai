@@ -230,18 +230,31 @@ export default function Subscription() {
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center gap-3 p-3.5 border border-slate-200 rounded-xl bg-slate-50/70">
-                  <div className="w-11 h-7 bg-white rounded border border-slate-200 flex items-center justify-center text-[11px] font-mono font-bold text-slate-700 shadow-2xs">
-                    VISA
+                  <div className="w-11 h-7 bg-white rounded border border-slate-200 flex items-center justify-center text-[10px] font-mono font-bold text-slate-700 shadow-2xs">
+                    DEMO
                   </div>
                   <div>
-                    <p className="text-sm font-mono font-medium text-slate-900">
-                      •••• •••• •••• 4242
+                    <p className="text-sm font-medium text-slate-900">
+                      Preview Billing Mode
                     </p>
-                    <p className="text-xs text-slate-500">Expires 12/2025</p>
+                    <p className="text-xs text-slate-500">
+                      No live card charged during evaluation
+                    </p>
                   </div>
                 </div>
-                <Button variant="outline" className="w-full text-xs bg-white h-9">
-                  Update Payment Method
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full text-xs bg-white h-9"
+                  onClick={() =>
+                    toast({
+                      title: "Demo billing mode",
+                      description:
+                        "Plan changes work immediately without a payment processor connected yet.",
+                    })
+                  }
+                >
+                  Billing Information
                 </Button>
               </div>
             )}

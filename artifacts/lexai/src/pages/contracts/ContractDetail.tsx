@@ -154,25 +154,27 @@ export default function ContractDetail() {
   };
 
   const submitQuestion = async (userQ: string) => {
-    if (!userQ.trim() || queryContract.isPending) return;
-    setMessages((prev) => [...prev, { role: "user", content: userQ }]);
+    const trimmed = userQ.trim();
+    if (trimmed.length < 3 || queryContract.isPending) return;
+    setMessages((prev) => [...prev, { role: "user", content: trimmed }]);
     setQuestion("");
 
     try {
       const res = await queryContract.mutateAsync({
         id,
-        data: { question: userQ },
+        data: { question: trimmed },
       });
       setMessages((prev) => [
         ...prev,
         { role: "ai", content: res.answer, sources: res.sources || [] },
       ]);
-    } catch {
+    } catch (err: any) {
       setMessages((prev) => [
         ...prev,
         {
           role: "ai",
           content:
+            err?.data?.error ||
             "Sorry, I encountered an error analyzing the contract for that question.",
         },
       ]);
@@ -447,7 +449,7 @@ export default function ContractDetail() {
             size="icon"
             className="h-9 w-9 bg-slate-950 hover:bg-slate-800 text-white shrink-0"
             disabled={
-              !question.trim() ||
+              question.trim().length < 3 ||
               queryContract.isPending ||
               contract.status !== "ready"
             }

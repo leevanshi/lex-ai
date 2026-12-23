@@ -11,7 +11,7 @@ import {
   usersTable,
 } from "@workspace/db/schema";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { ensureAuthenticatedDbUser, requireAuth } from "../lib/auth";
 import { type ExtractedPage } from "../lib/documentProcessor";
 import { extractDocumentWithMetadata } from "../lib/documentPipeline";
 import {
@@ -110,24 +110,7 @@ const NegotiateClauseSchema = z.object({
 });
 
 async function resolveAuthenticatedUser(req: Request, res: Response) {
-  const clerkUserId = (req as any).clerkUserId as string | undefined;
-  if (!clerkUserId) {
-    res.status(401).json({ error: "Unauthorized" });
-    return null;
-  }
-
-  const users = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.clerkId, clerkUserId))
-    .limit(1);
-
-  if (!users.length) {
-    res.status(401).json({ error: "User not found" });
-    return null;
-  }
-
-  return users[0];
+  return ensureAuthenticatedDbUser(req, res);
 }
 
 function parsePositiveIntId(rawId: string | string[] | undefined): number | null {

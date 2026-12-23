@@ -165,10 +165,13 @@ export default function DocumentWizard() {
         });
 
         setLocation(`/documents/${result.id}`);
-      } catch {
+      } catch (err: any) {
         toast({
           title: "Error",
-          description: "Failed to generate document. Please try again.",
+          description:
+            err?.data?.error ||
+            (err instanceof Error ? err.message : null) ||
+            "Failed to generate document. Please try again.",
           variant: "destructive",
         });
       }

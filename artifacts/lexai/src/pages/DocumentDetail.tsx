@@ -107,11 +107,14 @@ export default function DocumentDetail() {
         description: "Your document is being prepared.",
       });
       const result = await downloadDocument(id);
-      const blob = new Blob([result.content], { type: "text/plain" });
+      const blob = new Blob([result.content], { type: "text/markdown;charset=utf-8" });
       const blobUrl = URL.createObjectURL(blob);
       const link = window.document.createElement("a");
+      const safeName = (result.title || document?.title || "document")
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
+        .trim();
       link.href = blobUrl;
-      link.download = `${result.title || document?.title || "document"}.md`;
+      link.download = `${safeName || "document"}.md`;
       link.click();
       URL.revokeObjectURL(blobUrl);
       toast({

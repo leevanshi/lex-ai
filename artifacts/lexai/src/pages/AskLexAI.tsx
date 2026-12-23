@@ -180,7 +180,6 @@ export default function AskLexAI() {
       const response = await fetch(`${apiBaseUrl}/api/ask/stream`, {
         method: "POST",
         headers,
-        credentials: "include",
         signal: controller.signal,
         body: JSON.stringify({
           question: promptText,
@@ -237,7 +236,12 @@ export default function AskLexAI() {
 
           if (dataLines.length === 0) continue;
           const rawData = dataLines.join("\n");
-          const payload = JSON.parse(rawData);
+          let payload: any;
+          try {
+            payload = JSON.parse(rawData);
+          } catch {
+            continue;
+          }
 
           if (eventName === "stage") {
             setStage(payload.stage || null);

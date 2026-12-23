@@ -30,7 +30,7 @@ app.use(
 );
 
 const allowedOrigins = config.FRONTEND_URL.split(",")
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 
 app.use(
@@ -42,7 +42,8 @@ app.use(
         callback(null, true);
         return;
       }
-      if (allowedOrigins.includes(origin)) {
+      const normalized = origin.replace(/\/+$/, "");
+      if (allowedOrigins.includes(normalized)) {
         callback(null, true);
         return;
       }

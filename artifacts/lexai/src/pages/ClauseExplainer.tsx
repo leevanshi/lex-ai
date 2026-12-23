@@ -41,17 +41,20 @@ export default function ClauseExplainer() {
   const [copied, setCopied] = useState(false);
 
   const handleExplain = async () => {
-    if (!clause.trim()) return;
+    if (clause.trim().length < 5) return;
     setExplanation("");
     setExplainedSource(clause.trim());
     try {
       const res = await explainClause.mutateAsync({
-        data: { clause },
+        data: { clause: clause.trim() },
       });
       setExplanation(res.explanation);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setExplanation("Failed to generate explanation. Please try again later.");
+      setExplanation(
+        err?.data?.error ||
+          "Failed to generate explanation. Please try again later.",
+      );
     }
   };
 
@@ -129,7 +132,7 @@ export default function ClauseExplainer() {
               </span>
               <Button
                 onClick={handleExplain}
-                disabled={!clause.trim() || explainClause.isPending}
+                disabled={clause.trim().length < 5 || explainClause.isPending}
                 className="bg-slate-950 hover:bg-slate-800 text-white gap-2"
               >
                 {explainClause.isPending ? (

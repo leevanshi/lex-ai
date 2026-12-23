@@ -39,7 +39,7 @@ flowchart LR
 6. *(Optional)* Seed the authoritative Indian legal corpus into `legal_documents` and `legal_chunks`:
    ```bash
    pnpm run build
-   node --env-file=.env artifacts/api-server/dist/index.mjs # or run seed-db via tsx/node
+   pnpm run db:seed
    ```
 
 ### Step 2: Configure Clerk Authentication (Free Tier)
@@ -81,12 +81,16 @@ flowchart LR
    - `AI_PROVIDER=gemini` (or `groq`)
    - `GEMINI_API_KEY=<your Gemini key>`
    - `GEMINI_MODEL=gemini-2.5-flash`
+   - `GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta` *(set to `https://aiplatform.googleapis.com/v1/publishers/google` if your `AQ.*` key is bound to Vertex AI Express Mode)*
    - `GROQ_API_KEY=<optional Groq key>`
+   - `GROQ_MODEL=llama-3.3-70b-versatile`
    - `EMBEDDING_PROVIDER=gemini`
-   - `GEMINI_EMBEDDING_MODEL=text-embedding-004`
+   - `GEMINI_EMBEDDING_MODEL=gemini-embedding-001`
+   - `RERANKER_PROVIDER=lexical`
    - `STORAGE_PROVIDER=none`
    - `RATE_LIMIT_REQUESTS=100`
    - `RATE_LIMIT_WINDOW=900000`
+   - `MAX_AI_REQUESTS_PER_USER=30`
 
 ### Step 5: Deploy Frontend to Vercel Hobby
 1. In Vercel Dashboard → **Add New Project** → import your GitHub repository.

@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { ClerkProvider, SignIn, SignUp, Show, useClerk, useAuth } from '@clerk/react';
-import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect, Link } from 'wouter';
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
@@ -44,8 +43,10 @@ function stripBase(path: string): string {
   return basePath && path.startsWith(basePath) ? path.slice(basePath.length) || "/" : path;
 }
 
-if (!clerkPubKey) {
-  throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY in .env file');
+if (!clerkPubKey || clerkPubKey.endsWith("...")) {
+  throw new Error(
+    "Missing or placeholder VITE_CLERK_PUBLISHABLE_KEY. Configure a valid Clerk publishable key in your environment."
+  );
 }
 
 const clerkAppearance = {
@@ -209,22 +210,34 @@ if (apiBaseUrl) {
   setBaseUrl(apiBaseUrl);
 }
 
-function AuthTokenProvider() {
-  const { getToken } = useAuth();
-  
-  useEffect(() => {
-    setAuthTokenGetter(async () => {
-      try {
-        return await getToken();
-      } catch (err) {
-        console.error("Failed to get Clerk token", err);
-        return null;
-      }
-    });
-    return () => setAuthTokenGetter(null);
-  }, [getToken]);
+function AuthTokenProvider({ children }: { children: React.ReactNode }) {
+  const { getToken, isLoaded } = useAuth();
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
 
-  return null;
+  // Register synchronously so child queries never race ahead without a Bearer token
+  setAuthTokenGetter(async () => {
+    try {
+      return await getTokenRef.current();
+    } catch (err) {
+      console.error("Failed to get Clerk token", err);
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    return () => setAuthTokenGetter(null);
+  }, []);
+
+  if (!isLoaded) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="w-8 h-8 border-2 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return <>{children}</>;
 }
 
 function HomeRedirect() {
@@ -268,34 +281,35 @@ function ClerkProviderWithRoutes() {
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
-      <AuthTokenProvider />
-      <QueryClientProvider client={queryClient}>
-        <ClerkQueryClientCacheInvalidator />
-        <TooltipProvider>
-          <Switch>
-            <Route path="/" component={HomeRedirect} />
-            <Route path="/sign-in/*?" component={SignInPage} />
-            <Route path="/sign-up/*?" component={SignUpPage} />
-            
-            <Route path="/dashboard"><ProtectedRoute component={Dashboard} /></Route>
-            <Route path="/ask"><ProtectedRoute component={AskLexAI} /></Route>
-            <Route path="/explain"><ProtectedRoute component={ClauseExplainer} /></Route>
-            <Route path="/clause-explainer"><ProtectedRoute component={ClauseExplainer} /></Route>
-            <Route path="/negotiate"><ProtectedRoute component={NegotiationAssistant} /></Route>
-            <Route path="/contracts"><ProtectedRoute component={ContractsList} /></Route>
-            <Route path="/contracts/review"><ProtectedRoute component={ContractUpload} /></Route>
-            <Route path="/contracts/:id"><ProtectedRoute component={ContractDetail} /></Route>
-            <Route path="/documents"><ProtectedRoute component={Documents} /></Route>
-            <Route path="/documents/new"><ProtectedRoute component={DocumentWizard} /></Route>
-            <Route path="/documents/:id"><ProtectedRoute component={DocumentDetail} /></Route>
-            <Route path="/subscription"><ProtectedRoute component={Subscription} /></Route>
-            <Route path="/settings"><ProtectedRoute component={Settings} /></Route>
-            
-            <Route component={NotFound} />
-          </Switch>
-          <Toaster />
-        </TooltipProvider>
-      </QueryClientProvider>
+      <AuthTokenProvider>
+        <QueryClientProvider client={queryClient}>
+          <ClerkQueryClientCacheInvalidator />
+          <TooltipProvider>
+            <Switch>
+              <Route path="/" component={HomeRedirect} />
+              <Route path="/sign-in/*?" component={SignInPage} />
+              <Route path="/sign-up/*?" component={SignUpPage} />
+              
+              <Route path="/dashboard"><ProtectedRoute component={Dashboard} /></Route>
+              <Route path="/ask"><ProtectedRoute component={AskLexAI} /></Route>
+              <Route path="/explain"><ProtectedRoute component={ClauseExplainer} /></Route>
+              <Route path="/clause-explainer"><ProtectedRoute component={ClauseExplainer} /></Route>
+              <Route path="/negotiate"><ProtectedRoute component={NegotiationAssistant} /></Route>
+              <Route path="/contracts"><ProtectedRoute component={ContractsList} /></Route>
+              <Route path="/contracts/review"><ProtectedRoute component={ContractUpload} /></Route>
+              <Route path="/contracts/:id"><ProtectedRoute component={ContractDetail} /></Route>
+              <Route path="/documents"><ProtectedRoute component={Documents} /></Route>
+              <Route path="/documents/new"><ProtectedRoute component={DocumentWizard} /></Route>
+              <Route path="/documents/:id"><ProtectedRoute component={DocumentDetail} /></Route>
+              <Route path="/subscription"><ProtectedRoute component={Subscription} /></Route>
+              <Route path="/settings"><ProtectedRoute component={Settings} /></Route>
+              
+              <Route component={NotFound} />
+            </Switch>
+            <Toaster />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </AuthTokenProvider>
     </ClerkProvider>
   );
 }

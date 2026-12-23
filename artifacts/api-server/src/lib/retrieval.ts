@@ -176,16 +176,72 @@ function cosineSimilarityFallback(a: number[], b: number[]): number {
   return denom === 0 ? 0 : dot / denom;
 }
 
+function scoreLexicalChunkOverlap(question: string, content: string): number {
+  const stopWords = new Set([
+    "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
+    "what", "when", "where", "which", "who", "whom", "whose", "will", "would",
+    "shall", "should", "can", "could", "have", "has", "had", "does", "did",
+    "not", "but", "about", "into", "under", "over", "any", "all", "its", "their",
+  ]);
+  const tokens = Array.from(
+    new Set(
+      question
+        .toLowerCase()
+        .split(/\W+/)
+        .filter((t) => t.length > 2 && !stopWords.has(t)),
+    ),
+  );
+  if (tokens.length === 0) return 0;
+  const hay = content.toLowerCase();
+  let matched = 0;
+  for (const token of tokens) {
+    if (hay.includes(token)) matched += 1;
+  }
+  return matched / tokens.length;
+}
+
 /**
  * Retrieves the most relevant chunks for a specific uploaded contract using pgvector cosineDistance,
- * with automatic fallback to JSON-stored embeddings for legacy contract rows.
+ * with automatic fallback to JSON-stored embeddings and lexical keyword matching when embeddings are unavailable.
  */
 export async function retrieveRelevantContractChunks(
   contractId: number,
   question: string,
   limit = 5
 ): Promise<Array<{ content: string; metadata?: any; score?: number }>> {
-  const queryEmbedding = await embeddingService.generateEmbedding(question);
+  let queryEmbedding: number[] | null = null;
+  try {
+    queryEmbedding = await embeddingService.generateEmbedding(question);
+  } catch (embedErr: any) {
+    logger.warn(
+      { contractId, err: embedErr?.message || String(embedErr) },
+      "Contract query embedding generation failed; falling back to lexical chunk search",
+    );
+  }
+
+  if (!queryEmbedding) {
+    const allChunks = await db
+      .select({
+        content: contractChunksTable.content,
+        metadata: contractChunksTable.metadata,
+        chunkIndex: contractChunksTable.chunkIndex,
+      })
+      .from(contractChunksTable)
+      .where(eq(contractChunksTable.contractId, contractId));
+
+    return allChunks
+      .map((row) => ({
+        content: row.content,
+        metadata: {
+          ...(typeof row.metadata === "object" && row.metadata ? row.metadata : {}),
+          chunkIndex: row.chunkIndex,
+        },
+        score: scoreLexicalChunkOverlap(question, row.content),
+      }))
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      .slice(0, limit);
+  }
+
   const caps = await getSchemaCapabilities();
 
   if (caps.contractEmbeddingsVector) {

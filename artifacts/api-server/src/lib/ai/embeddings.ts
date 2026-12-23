@@ -382,11 +382,18 @@ export class EmbeddingService {
   private constructor() {
     this.primaryProvider = this.createProvider(config.EMBEDDING_PROVIDER);
 
+    const isLocalOllama = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(
+      config.OLLAMA_BASE_URL || "",
+    );
+    const allowOllamaFallback =
+      Boolean(config.OLLAMA_BASE_URL) &&
+      (config.NODE_ENV !== "production" || !isLocalOllama);
+
     if (config.EMBEDDING_PROVIDER !== "gemini" && config.GEMINI_API_KEY) {
       this.fallbackProvider = new GeminiEmbeddingProvider();
     } else if (config.EMBEDDING_PROVIDER !== "openai" && config.OPENAI_API_KEY) {
       this.fallbackProvider = new OpenAIEmbeddingProvider();
-    } else if (config.EMBEDDING_PROVIDER !== "ollama" && config.OLLAMA_BASE_URL) {
+    } else if (config.EMBEDDING_PROVIDER !== "ollama" && allowOllamaFallback) {
       this.fallbackProvider = new OllamaEmbeddingProvider();
     }
   }

@@ -215,8 +215,7 @@ function AuthTokenProvider({ children }: { children: React.ReactNode }) {
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
 
-  // Register synchronously so child queries never race ahead without a Bearer token
-  setAuthTokenGetter(async () => {
+  const tokenGetterRef = useRef(async () => {
     try {
       return await getTokenRef.current();
     } catch (err) {
@@ -225,7 +224,12 @@ function AuthTokenProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  // Register synchronously so child queries never race ahead without a Bearer token
+  setAuthTokenGetter(tokenGetterRef.current);
+
   useEffect(() => {
+    // Re-register on mount so React StrictMode double-effect cycles keep the getter active
+    setAuthTokenGetter(tokenGetterRef.current);
     return () => setAuthTokenGetter(null);
   }, []);
 

@@ -240,7 +240,15 @@ router.post("/ask/stream", requireAuth, async (req, res): Promise<void> => {
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders?.();
 
+  let clientClosed = false;
+  res.on("close", () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+    }
+  });
+
   const sendEvent = (event: string, data: unknown) => {
+    if (clientClosed || res.writableEnded || res.destroyed) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
@@ -253,6 +261,7 @@ router.post("/ask/stream", requireAuth, async (req, res): Promise<void> => {
       limit: candidateLimit,
       minScore: config.RETRIEVAL_MIN_SIMILARITY,
     });
+    if (clientClosed) return;
 
     sendEvent("stage", { stage: "reranking", message: "Ranking and verifying relevant provisions..." });
 
@@ -261,6 +270,7 @@ router.post("/ask/stream", requireAuth, async (req, res): Promise<void> => {
       rawSources,
       { topK: config.RETRIEVAL_TOP_K }
     );
+    if (clientClosed) return;
 
     const safety = evaluateLegalSafety(question);
     const disclaimer = buildLegalSafetyNote(question);
@@ -296,7 +306,7 @@ router.post("/ask/stream", requireAuth, async (req, res): Promise<void> => {
           hasSufficientEvidence: false,
         })
       );
-      res.end();
+      if (!res.writableEnded) res.end();
       return;
     }
 
@@ -308,9 +318,11 @@ router.post("/ask/stream", requireAuth, async (req, res): Promise<void> => {
       safety,
       disclaimer,
     })) {
+      if (clientClosed || res.writableEnded || res.destroyed) break;
       fullAnswer += chunk;
       sendEvent("delta", { text: chunk });
     }
+    if (clientClosed) return;
 
     const validated = citationService.validateAndFormat(fullAnswer, rankedSources);
     retrievalMetadata.latencyMs = Date.now() - startedAt;
@@ -331,11 +343,13 @@ router.post("/ask/stream", requireAuth, async (req, res): Promise<void> => {
         hasSufficientEvidence: true,
       })
     );
-    res.end();
+    if (!res.writableEnded) res.end();
   } catch (error: any) {
     logger.error({ err: error, requestId }, "Legal ask stream error");
-    sendEvent("error", { error: "Failed to stream legal response. Please try again." });
-    res.end();
+    if (!clientClosed && !res.writableEnded && !res.destroyed) {
+      sendEvent("error", { error: "Failed to stream legal response. Please try again." });
+      res.end();
+    }
   }
 });
 
